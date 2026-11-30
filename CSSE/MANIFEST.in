@@ -1,0 +1,3 @@
+include spec.md
+include examples/make_demo.py
+recursive-include tests *.py

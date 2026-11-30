@@ -8,15 +8,18 @@ from stimulus_brain._encoder import PROTOCOL, TRIBE_REPO
 from stimulus_brain._io import read_json, sha256
 from web.analysis import complexity_tertiles
 
-EXAMPLE_PATH = 'data/massvis/example'
-RUNS = {'massvis_all': 'MASSVIS · Full dataset', 'massvis_sample': 'MASSVIS · Sample'}
+MASSVIS_PATH = 'run/tribe/outputs'
+SELECTION_PATH = f'{MASSVIS_PATH}/massvis_all/selection.json'
+CACHE_FOLDERS = ('massvis_all', 'complexity_comparison/completed', 'massvis_sample',
+                 'gpu_smoke', 'complexity_comparison/recovered_run')
+RECOVERED = 'complexity_comparison/recovered'
 LABELS = {'complexity': 'Perceived complexity',
  'charts': 'Number of charts',
  'colors': 'Number of distinct colors',
  'quantitative': 'Number of quantitative variables',
  'categorical': 'Number of categorical variables',
  'chart_types': 'Number of distinct chart types',
- 'no_text': 'No text',
+ 'no_text': 'Text presence',
  'axes_labels': 'Axis labels',
  'axes_text': 'Axis text',
  'titles': 'Titles',
@@ -50,34 +53,37 @@ def describe(rows, population):
     for key, label in LABELS.items():
         if key == 'category':
             definitions.append(dict(key=key, label=label, kind='category', values=CATEGORIES))
+        elif key == 'no_text':
+            definitions.append(dict(key=key, label=label, kind='binary',
+                                    values={'0': 'With text', '1': 'Without text'}))
         else:
             kind = 'bin' if key == 'complexity' else 'range' if key in COUNTS else 'binary'
             definitions.append(dict(key=key, label=label, kind=kind))
     return complexity_tertiles(rows, definitions, population)
 
 
-def load_example(root):
-    folder = root / EXAMPLE_PATH
-    manifest = read_json(folder / 'manifest.json')
-    rows = [dict(index=row['index'], score=row['score'], filename=row['filename'],
-                 attributes=row['attributes'], image=f'/{EXAMPLE_PATH}/images/{row["index"]}.webp')
-            for row in manifest['rows']]
-    rows, attributes = describe(rows, rows)
-    with np.load(folder / 'maps.npz', allow_pickle=False) as saved:
-        maps = saved['maps']
-    if maps.shape != (len(rows), 20484) or maps.dtype != np.float32 or not np.isfinite(maps).all():
-        raise ValueError('Invalid MASSVIS example responses')
-    revision = hashlib.sha256((folder / 'manifest.json').read_bytes() + maps.tobytes()).hexdigest()
-    return (dict(dataset='massvis', title='MASSVIS', attributes=attributes, rows=rows,
-                 count=len(rows), selected_count=len(rows), complete=True, revision=revision), maps)
-
-
-def completed_predictions(folder, population):
-    for row in population:
-        basename = f'prediction_{row["index"]}'
-        signal, receipt = folder / f'{basename}.npz', folder / f'{basename}.json'
-        if signal.is_file() and receipt.is_file():
-            yield row, signal, receipt
+def cached_predictions(root, population):
+    outputs = root / MASSVIS_PATH
+    remaining = {row['index']: row for row in population}
+    for name in CACHE_FOLDERS:
+        directory = outputs / name
+        for receipt in sorted(directory.glob('prediction_*.json')):
+            index = receipt.stem.removeprefix('prediction_')
+            if not index.isdecimal() or int(index) not in remaining:
+                continue
+            signal = receipt.with_suffix('.npz')
+            if not signal.is_file():
+                continue
+            row = remaining.pop(int(index))
+            image = directory / 'inputs' / f'{index}.png'
+            if name == f'{RECOVERED}_run':
+                recovery = outputs / RECOVERED / f'{index}.json'
+                image = recovery.with_suffix('.png')
+                info = read_json(recovery)
+                if info['original_sha256'] != row['sha256'] or sha256(image) != info['recovered_sha256']:
+                    raise ValueError(f'Invalid MASSVIS recovery for {index}')
+                row = dict(row, sha256=info['recovered_sha256'])
+            yield row, signal, receipt, image
 
 
 def read_cached_response(row, path, receipt_path, selection):
@@ -96,29 +102,36 @@ def read_cached_response(row, path, receipt_path, selection):
         return values[0].copy()
 
 
-def load_cached(root, dataset, snapshots):
-    folder = root / 'run/tribe/outputs' / dataset
-    path = folder / 'selection.json'
+def load_cached(root, snapshot, progress=None):
+    if progress:
+        progress('Finding saved responses…')
+    path = root / SELECTION_PATH
     if not path.is_file():
-        raise FileNotFoundError('MASSVIS predictions unavailable')
+        raise FileNotFoundError('MASSVIS is unavailable. Set up the local MASSVIS cache as described in README.md.')
     selection = read_json(path)
-    predictions = list(completed_predictions(folder, selection['rows']))
+    predictions = sorted(cached_predictions(root, selection['rows']), key=lambda item: item[0]['index'])
     if not predictions:
-        raise FileNotFoundError('No completed MASSVIS predictions')
-    files = [path] + [f for _, signal, receipt in predictions for f in (signal, receipt)]
+        raise FileNotFoundError('No completed MASSVIS predictions.')
+    files = [path] + [f for _, signal, receipt, _ in predictions for f in (signal, receipt)]
     fingerprint = hashlib.sha256(json.dumps([
-        (p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files]).encode()).hexdigest()
-    previous = snapshots.get(dataset)
-    if previous is not None and previous[0]['revision'] == fingerprint:
-        return previous
-    prefix = '/' + folder.relative_to(root).as_posix()
+        (p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size)
+        for p in files]).encode()).hexdigest()
+    if snapshot is not None and snapshot[0]['revision'] == fingerprint:
+        return snapshot
     rows = [dict(index=row['index'], score=row['score'], filename=row['filename'],
-                 attributes=row['attributes'], image=f'{prefix}/inputs/{row["index"]}.png')
-            for row, _, _ in predictions]
+                 attributes=row['attributes'], image='/' + image.relative_to(root).as_posix())
+            for row, _, _, image in predictions]
     rows, attributes = describe(rows, selection['rows'])
-    maps = np.stack([read_cached_response(row, signal, receipt, selection) for row, signal, receipt in predictions])
     count, selected = len(rows), len(selection['rows'])
-    snapshots[dataset] = (dict(dataset=dataset, title=RUNS[dataset], attributes=attributes, rows=rows,
-                               count=count, selected_count=selected, complete=count == selected,
-                               revision=fingerprint), maps)
-    return snapshots[dataset]
+    maps = np.empty((count, 20484), dtype=np.float32)
+    if progress:
+        progress('Reading responses…', 0, count)
+    for i, (row, signal, receipt, _) in enumerate(predictions, start=1):
+        maps[i - 1] = read_cached_response(row, signal, receipt, selection)
+        if progress and (i % 64 == 0 or i == count):
+            progress('Reading responses…', i, count)
+    metadata = dict(dataset='massvis', title='MASSVIS', attributes=attributes, rows=rows,
+                    count=count, selected_count=selected, complete=count == selected,
+                    revision=fingerprint,
+                    source_hashes={row['index']: row['sha256'] for row, *_ in predictions})
+    return metadata, maps

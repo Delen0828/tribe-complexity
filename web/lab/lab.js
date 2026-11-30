@@ -5,17 +5,24 @@ const MAX_IMAGES = 19;
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_BATCH = 40 * 1024 * 1024;
 const UPLOAD_ID = /^upload-[a-f0-9]{32}$/;
+const PROGRESS_MIME = 'application/x-ndjson';
 const format = new Intl.NumberFormat();
 const imageCount = count => `${format.format(count)} ${count === 1 ? 'image' : 'images'}`;
 let report, analysis, selectedGroup, gallery = [], shown = 0;
 let mode = 'example', dataset = 'massvis', uploadId, uploadBusy = false;
 let reportRequest, analysisRequest;
+let evaluationRequest, evaluationTarget;
 const groupNames = [];
 let memberships = [];
 
-async function request(url, options = {}) {
-  const response = await fetch(url, {cache: 'no-store', ...options});
-  if (!(response.headers.get('content-type') || '').includes('application/json')) {
+async function request(url, {onProgress, headers, ...options} = {}) {
+  const response = await fetch(url, {
+    cache: 'no-store', ...options,
+    headers: onProgress ? {...headers, Accept: PROGRESS_MIME} : headers,
+  });
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes(PROGRESS_MIME) && onProgress) return readProgress(response, onProgress);
+  if (!contentType.includes('application/json')) {
     throw new Error('Lab API unavailable. Start the local service with ./scripts/start-visualizer-dev.sh.');
   }
   const data = await response.json();
@@ -23,11 +30,47 @@ async function request(url, options = {}) {
   return data;
 }
 
+async function readProgress(response, onProgress) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let fragments = [];
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) throw new Error('The request ended early. Try again.');
+      const lines = value.split('\n');
+      fragments.push(lines[0]);
+      if (lines.length === 1) continue;
+      lines[0] = fragments.join('');
+      fragments = [lines.pop()];
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if ('error' in event) throw new Error(event.error || 'The lab request failed.');
+        if ('result' in event) return event.result;
+        if (event.progress) onProgress(event.progress);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function showStatus(id, text, error = false) {
   const node = el(id);
-  node.textContent = text;
+  if (node.textContent !== text) node.textContent = text;
   node.hidden = !text;
   node.classList.toggle('error', error);
+}
+
+function showProgress(panel, {message, completed, total}) {
+  const bar = el(`${panel}-progress`);
+  if (total > 0) {
+    bar.max = total;
+    bar.value = completed;
+  } else {
+    bar.removeAttribute('value');
+  }
+  bar.hidden = false;
+  showStatus(`${panel}-status`, message);
 }
 
 function setURL(value) {
@@ -44,12 +87,6 @@ function setMode(value) {
   el('upload-panel').hidden = mode !== 'upload';
 }
 
-function setDatasetDescription() {
-  el('dataset-description').textContent = el('dataset').value === 'massvis'
-    ? 'A set of 12 charts and infographics with saved TRIBE v2 responses and human complexity ratings.'
-    : 'The full MASSVIS collection, using the simulated responses saved on this server.';
-}
-
 async function loadDataset(id) {
   reportRequest?.abort();
   analysisRequest?.abort();
@@ -59,23 +96,37 @@ async function loadDataset(id) {
   setURL(id);
   report = null;
   selectedGroup = undefined;
+  evaluationTarget = null;
+  clearEvaluation();
+  el('evaluation-panel').hidden = true;
   el('maps').replaceChildren();
   el('scale').hidden = true;
   el('stimuli-panel').hidden = true;
   el('analysis-controls').hidden = true;
-  showStatus('analysis-status', 'Loading dataset…');
+  el('results-description').hidden = true;
+  showStatus('analysis-status', '');
+  showProgress('dataset', {message: 'Loading dataset…'});
   try {
-    const loaded = await request('/api/report?' + new URLSearchParams({dataset: id}), {signal: controller.signal});
+    const loaded = await request('/api/report?' + new URLSearchParams({dataset: id}), {
+      signal: controller.signal,
+      onProgress: progress => {
+        if (!controller.signal.aborted) showProgress('dataset', progress);
+      },
+    });
     if (controller.signal.aborted) return;
     report = loaded;
     el('group').replaceChildren(...report.attributes.map(attribute => new Option(attribute.label, attribute.key)));
     el('analysis-controls').hidden = false;
     el('results-description').textContent = `${report.title} · ${imageCount(report.count)}` +
       (report.complete ? '' : ` of ${format.format(report.selected_count)} simulated`);
-    await refreshAnalysis();
+    el('results-description').hidden = false;
+    showStatus('dataset-status', '');
   } catch (error) {
-    if (error.name !== 'AbortError') showStatus('analysis-status', error.message, true);
+    if (!controller.signal.aborted) showStatus('dataset-status', error.message, true);
+  } finally {
+    if (reportRequest === controller) el('dataset-progress').hidden = true;
   }
+  if (!controller.signal.aborted && report) await refreshAnalysis();
 }
 
 async function refreshAnalysis() {
@@ -85,7 +136,7 @@ async function refreshAnalysis() {
   const query = {dataset, x: el('group').value, statistic: el('statistic').value};
   el('maps').replaceChildren();
   el('scale').hidden = true;
-  showStatus('analysis-status', 'Loading group responses…');
+  showStatus('analysis-status', 'Grouping responses…');
   try {
     const result = await request('/api/analysis?' + new URLSearchParams(query), {signal: controller.signal});
     if (controller.signal.aborted) return;
@@ -151,10 +202,11 @@ function selectGroup(group) {
   const members = new Set(group.indices);
   gallery = report.rows.filter(row => members.has(row.index));
   shown = 0;
-  el('stimuli-heading').textContent = `${group.label} stimuli`;
+  el('stimuli-heading').textContent = `"${group.label}" stimuli`;
   el('stimuli-panel').hidden = false;
   el('stimuli').replaceChildren();
   renderStimuli();
+  updateEvaluation(group.label);
 }
 
 function renderStimuli() {
@@ -184,6 +236,158 @@ function renderStimuli() {
     : `${format.format(shown)} of ${imageCount(gallery.length)}`;
   el('more').hidden = shown >= gallery.length;
 }
+
+function clearEvaluation() {
+  evaluationRequest?.abort();
+  evaluationRequest = null;
+  el('evaluation-settings').disabled = false;
+  el('train-models').disabled = !selectedModels().length;
+  el('evaluation-progress').hidden = true;
+  el('evaluation-results').hidden = true;
+  showStatus('evaluation-status', '');
+}
+
+function selectedModels() {
+  return [...el('model-choices').querySelectorAll('input:checked')]
+    .filter(input => !input.disabled).map(input => input.value);
+}
+
+function updateModelOptions() {
+  const regression = el('prediction-mode').value === 'regression';
+  for (const label of el('model-choices').querySelectorAll('[data-regression-only]')) {
+    label.hidden = !regression;
+    label.querySelector('input').disabled = !regression;
+  }
+  el('train-models').disabled = !selectedModels().length;
+}
+
+function updateEvaluation(groupLabel) {
+  const key = el('group').value;
+  const definition = report.attributes.find(attribute => attribute.key === key);
+  const membership = definition.kind === 'membership';
+  const nextTarget = JSON.stringify([key, membership ? selectedGroup : null]);
+  if (nextTarget !== evaluationTarget) clearEvaluation();
+  evaluationTarget = nextTarget;
+  el('evaluation-panel').hidden = key === 'stimulus';
+  const numeric = ['tertile', 'range'].includes(definition.kind);
+  el('prediction-mode-field').hidden = !numeric;
+  if (!numeric) el('prediction-mode').value = 'classification';
+  el('evaluation-target').textContent = membership
+    ? `Target: membership in "${groupLabel}"` : `Target: ${definition.label}`;
+  updateModelOptions();
+  highlightGroupPerformance();
+}
+
+function highlightGroupPerformance() {
+  for (const row of el('performance-tables').querySelectorAll('tr[data-group]')) {
+    row.classList.toggle('is-selected', row.dataset.group === JSON.stringify(selectedGroup));
+  }
+}
+
+function performanceTable(caption, headers, rows) {
+  const container = document.createElement('div');
+  container.className = 'table-scroll';
+  const table = document.createElement('table');
+  table.className = 'performance-table';
+  table.createCaption().textContent = caption;
+  const head = table.createTHead().insertRow();
+  for (const value of headers) {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = value;
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const {label, values, group} of rows) {
+    const row = body.insertRow();
+    if (group !== undefined) row.dataset.group = JSON.stringify(group);
+    const title = document.createElement('th');
+    title.scope = 'row';
+    title.textContent = label;
+    row.append(title);
+    for (const value of values) row.insertCell().textContent = value;
+  }
+  container.append(table);
+  return container;
+}
+
+function showPerformance(result) {
+  const categorical = result.mode === 'classification';
+  const scores = new Intl.NumberFormat(undefined, categorical
+    ? {style: 'percent', maximumFractionDigits: 1} : {maximumFractionDigits: 3});
+  const display = value => value === null ? '—' : scores.format(value);
+  const columns = [...result.models, result.baseline];
+  const overall = performanceTable('Overall', ['Metric', ...columns.map(column => column.label)],
+    result.metrics.map((label, index) => ({label, values: columns.map(column => display(column.scores[index]))})));
+  const breakdowns = result.models.map(model => {
+    const details = document.createElement('details');
+    details.className = 'performance-details';
+    const summary = document.createElement('summary');
+    summary.textContent = `${model.label} by group`;
+    const table = performanceTable(summary.textContent, ['Group', 'Test images', ...result.group_metrics],
+      result.groups.map((group, index) => ({
+        label: group.label, group: group.value,
+        values: [format.format(group.test_count), ...model.group_scores[index].map(display)],
+      })));
+    table.querySelector('caption').classList.add('sr-only');
+    details.append(summary, table);
+    return details;
+  });
+  el('performance-summary').textContent = `${result.dataset} · ${result.target} · ` +
+    `${format.format(result.train_count)} training / ${format.format(result.test_count)} test images`;
+  el('performance-baseline').textContent = categorical
+    ? `Baseline always predicts "${result.baseline.value}" (training majority).`
+    : `Baseline always predicts ${display(result.baseline.value)} (training mean).`;
+  el('performance-tables').replaceChildren(overall, ...breakdowns);
+  highlightGroupPerformance();
+  el('evaluation-results').hidden = false;
+}
+
+el('evaluation-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const models = selectedModels();
+  if (evaluationRequest || !evaluationTarget || !models.length) return;
+  clearEvaluation();
+  const controller = new AbortController();
+  evaluationRequest = controller;
+  el('evaluation-settings').disabled = true;
+  showProgress('evaluation', {message: 'Starting evaluation…'});
+  try {
+    const result = await request('/api/lab/evaluate', {
+      method: 'POST', signal: controller.signal, headers: {'Content-Type': 'application/json'},
+      onProgress: progress => {
+        if (!controller.signal.aborted) showProgress('evaluation', progress);
+      },
+      body: JSON.stringify({
+        dataset, target: el('group').value, mode: el('prediction-mode').value,
+        models, train_percent: el('train-percent').valueAsNumber,
+        selected_group: selectedGroup,
+      }),
+    });
+    if (controller.signal.aborted) return;
+    showPerformance(result);
+    showStatus('evaluation-status', '');
+  } catch (error) {
+    if (!controller.signal.aborted) showStatus('evaluation-status', error.message, true);
+  } finally {
+    if (evaluationRequest === controller) {
+      evaluationRequest = null;
+      el('evaluation-settings').disabled = false;
+      el('evaluation-progress').hidden = true;
+    }
+  }
+});
+
+el('prediction-mode').addEventListener('change', () => {
+  updateModelOptions();
+  clearEvaluation();
+});
+el('model-choices').addEventListener('change', clearEvaluation);
+el('train-percent').addEventListener('input', () => {
+  const input = el('train-percent');
+  el('test-percent').value = input.validity.valid ? `${100 - input.valueAsNumber}% test` : '';
+  clearEvaluation();
+});
 
 function validateFiles(files) {
   if (!files.length || files.length > MAX_IMAGES) return 'Choose between 1 and 19 images.';
@@ -219,7 +423,6 @@ function renderGroups() {
     item.append(name, remove);
     el('upload-groups').append(item);
   }
-  el('group-assignment-help').hidden = !groupNames.length;
   el('files').replaceChildren();
   if (el('group-editor').hidden) return;
   for (const [index, file] of [...el('images').files].entries()) {
@@ -275,7 +478,7 @@ async function watchUpload(id) {
   try {
     const result = await request(`/api/lab/uploads/${id}`);
     if (result.status === 'running') {
-      showStatus('upload-status', `Running inference · ${result.completed}/${result.count} images complete`);
+      showStatus('upload-status', `Inference · ${result.completed}/${result.count} images`);
       setTimeout(() => watchUpload(id), 2000);
       return;
     }
@@ -289,7 +492,7 @@ async function watchUpload(id) {
     }
   } catch (error) {
     setUploadBusy(false);
-    showStatus('upload-status', error.message + ' Reload to check the run again.', true);
+    showStatus('upload-status', error.message + ' Reload to check the run.', true);
   }
 }
 
@@ -328,12 +531,11 @@ el('example-mode').addEventListener('click', () => {
   else setURL(dataset);
 });
 el('upload-mode').addEventListener('click', () => setMode('upload'));
-el('dataset').addEventListener('change', () => {
-  setDatasetDescription();
-  loadDataset(el('dataset').value);
-});
 el('group').addEventListener('change', () => {
   selectedGroup = undefined;
+  evaluationTarget = null;
+  clearEvaluation();
+  el('evaluation-panel').hidden = true;
   refreshAnalysis();
 });
 el('statistic').addEventListener('change', refreshAnalysis);
@@ -352,12 +554,8 @@ el('open-upload').addEventListener('click', () => {
   loadDataset(uploadId);
 });
 
-async function start() {
+function start() {
   const initial = new URLSearchParams(location.search).get('dataset') || 'massvis';
-  if (initial === 'massvis_all') {
-    el('dataset').add(new Option('MASSVIS · full dataset', 'massvis_all', true, true));
-    setDatasetDescription();
-  }
   if (UPLOAD_ID.test(initial)) {
     setMode('upload');
     setUploadBusy(true);
@@ -366,14 +564,6 @@ async function start() {
     watchUpload(initial);
   } else {
     loadDataset(el('dataset').value);
-  }
-  try {
-    const catalog = await request('/api/reports');
-    if (initial !== 'massvis_all' && catalog.some(entry => entry.id === 'massvis_all' && entry.available)) {
-      el('dataset').add(new Option('MASSVIS · full dataset', 'massvis_all'));
-    }
-  } catch {
-    // The bundled MASSVIS example has its own API route.
   }
 }
 

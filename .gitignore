@@ -7,11 +7,8 @@
 __pycache__/
 .DS_Store
 
-# Keep the bundled MASSVIS example in Git
+# MASSVIS stimuli and responses are local data
 /data/*
-!/data/massvis/
-/data/massvis/*
-!/data/massvis/example/
 
 # Research, analysis, and deployment files live on dev
 /.vscode/
@@ -30,6 +27,7 @@ __pycache__/
 /web/*
 !/web/__init__.py
 !/web/analysis.py
+!/web/evaluation.py
 !/web/cortical.py
 !/web/lab.py
 !/web/massvis.py

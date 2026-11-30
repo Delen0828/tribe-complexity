@@ -1,10 +1,10 @@
 # Stimulus Brain Lab
 
-Explore simulated whole-brain fMRI responses to images. The lab includes 12 MASSVIS charts and infographics with saved TRIBE v2 predictions at stimulus onset. Choose any of the 31 MASSVIS labels to group the responses, compare group means or differences from the dataset mean, and inspect the stimuli. Numeric counts such as the number of colors use up to three ranges with similar group sizes. Images with the same count stay together.
+Explore simulated whole-brain fMRI responses to images. MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose any of its 31 annotations to compare group means or differences from the dataset mean. Numeric counts such as the number of colors use up to three ranges with similar group sizes. Images with the same count stay together.
 
 ## Start the lab
 
-From the repository root, use Python 3.11 to set up the lab. Browsing the bundled example does not require model weights.
+From the repository root, use Python 3.11 to set up the lab.
 
 ```sh
 python3.11 -m venv .venv
@@ -13,7 +13,15 @@ python -m pip install '.[web]'
 ./scripts/start-visualizer-dev.sh
 ```
 
-The lab opens at **http://127.0.0.1:8000/lab/**. Use `--no-open` for a headless machine. If a saved MASSVIS run is available at `run/tribe/outputs/massvis_all/`, the Lab also offers that collection and shows prediction coverage.
+The lab opens at **http://127.0.0.1:8000/lab/**. Use `--no-open` for a headless machine.
+
+The MASSVIS option reads `run/tribe/outputs/massvis_all/selection.json`, matching prediction NPZ and JSON files, and the stimulus copies in the cache's `inputs/` directories. Keep the saved MASSVIS caches under `run/tribe/outputs/` when transferring them to a new checkout. The lab combines available matching predictions from the main run and supplemental runs and shows the resulting coverage. The `dev` branch's `data/massvis/README.md` documents how to generate the caches from the original dataset.
+
+## Predict labels from fMRI
+
+Pick a label in **Group by**, then check the models you want to compare and choose a training percentage in **Predict from fMRI**. **Train and test** uses the same training and test images for all selected models. The overall table shows one column per model. Expand a model's **by group** section for its scores on each group. Models use the 20,484 vertex values at stimulus onset for each image. Exact duplicate images stay in the same partition. The lab shows the actual train/test counts after splitting.
+
+Ridge, RBF SVM, and decision trees can predict group labels or numeric values. For numeric labels, **Numeric value** also offers linear regression and Lasso. Classification reports accuracy, macro F1, and precision, recall, and F1 by group. Numeric prediction reports MAE, RMSE, and R², with errors by group. The classification baseline always predicts the most common training class. The numeric baseline always predicts the mean training value. For uploads, selecting a group lets the model predict membership in that group when both classes have sufficient examples.
 
 ## Run inference on your images
 
@@ -30,6 +38,6 @@ The launcher selects CUDA when available and falls back to CPU. You can also spe
 
 ## Repository
 
-`main` tracks the lab frontend and backend, the encoder, the bundled MASSVIS example, and the local launcher. The `dev` branch preserves the research archive, dataset processing tools, study materials, and previous tests. Model weights and generated responses stay local.
+`main` tracks the lab frontend and backend, the encoder, and the local launcher. The `dev` branch preserves the research archive, dataset processing tools, study materials, and previous tests. Data, model weights, and generated responses stay local.
 
-The [MASSVIS manifest](data/massvis/example/manifest.json) records each original filename, its source and prediction hashes, and its annotations. Package code uses the [MIT License](LICENSE). TRIBE v2 code and weights use CC BY-NC 4.0. Upstream terms apply to datasets, atlases, and model assets. [MASSVIS dataset](https://massvis.mit.edu/) · [TRIBE v2 source](https://github.com/facebookresearch/tribev2/tree/af58661791a351a448a489042a28f6c37e1c14b7)
+Package code uses the [MIT License](LICENSE). TRIBE v2 code and weights use CC BY-NC 4.0. Upstream terms apply to datasets, atlases, and model assets. [MASSVIS dataset](https://massvis.mit.edu/) · [TRIBE v2 source](https://github.com/facebookresearch/tribev2/tree/af58661791a351a448a489042a28f6c37e1c14b7)

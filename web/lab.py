@@ -190,7 +190,7 @@ class Uploads:
             state['completed'] = state['count']
         return state
 
-    def load(self, dataset):
+    def load(self, dataset, progress=None):
         directory = self.directory(dataset)
         state = self.status(dataset)
         if state['status'] != 'complete':
@@ -200,12 +200,19 @@ class Uploads:
         manifest = load_response_run(path)
         if manifest['status'] != 'complete' or manifest['expected_ids'] != [str(row['index']) for row in rows]:
             raise ValueError('Incomplete upload response bundle')
-        maps = np.stack([read_response(path.parent, manifest['responses'][key])[0][0]
-                         for key in manifest['expected_ids']])
+        signals = []
+        if progress:
+            progress('Reading responses…', 0, len(rows))
+        for key in manifest['expected_ids']:
+            signals.append(read_response(path.parent, manifest['responses'][key])[0][0])
+            if progress:
+                progress('Reading responses…', len(signals), len(rows))
+        maps = np.stack(signals)
         attributes = [
             dict(key='group', kind='membership', label='Uploaded group'),
             dict(key='stimulus', kind='category', label='Individual image',
                  values={str(row['index']): row['filename'] for row in rows}),
         ]
         return (dict(dataset=dataset, title=state['title'], attributes=attributes, rows=rows,
-                     count=len(rows), selected_count=len(rows), complete=True, revision=dataset), maps)
+                     count=len(rows), selected_count=len(rows), complete=True, revision=dataset,
+                     source_hashes={row['index']: manifest['source_hashes'][str(row['index'])] for row in rows}), maps)

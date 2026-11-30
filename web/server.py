@@ -15,14 +15,16 @@ import webbrowser
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 from web.analysis import aggregate_xy
+from web.evaluation import evaluate
 from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
-from web.massvis import EXAMPLE_PATH, RUNS, load_cached, load_example
+from web.massvis import CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, SELECTION_PATH, load_cached
 
 ROOT = Path(__file__).resolve().parents[1]
+PROGRESS_MIME = 'application/x-ndjson'
 PUBLIC_ASSETS = re.compile(
     r'web/lab/(?:index\.html|lab\.css|lab\.js)'
-    rf'|{EXAMPLE_PATH}/images/\d+\.webp'
-    rf'|run/tribe/outputs/(?:{"|".join(RUNS)})/inputs/\d+\.png'
+    rf'|{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
+    rf'|{MASSVIS_PATH}/{RECOVERED}/\d+\.png'
 )
 
 
@@ -30,27 +32,44 @@ class Visualizer:
     def __init__(self, root=ROOT, *, public=False, device='auto', cpu_threads=2):
         self.root = Path(root).resolve()
         self.public = public
-        self.outputs = self.root / 'run/tribe/outputs'
         self.uploads = Uploads(self.root, device=device, cpu_threads=cpu_threads)
-        self.snapshots = OrderedDict()
+        self.massvis_snapshot = None
+        self.cpu_threads = cpu_threads
         self.grids = OrderedDict()
         self.lock = threading.RLock()
         self.plot_lock = threading.Lock()
+        self.training_lock = threading.Lock()
 
     def catalog(self):
-        return [dict(id='massvis', label='MASSVIS', available=True), *(
-            dict(id=name, label=title, available=(self.outputs / name / 'selection.json').is_file())
-            for name, title in RUNS.items())]
+        return [dict(id='massvis', label='MASSVIS', available=(self.root / SELECTION_PATH).is_file())]
 
-    def load(self, dataset):
-        if dataset == 'massvis':
-            return load_example(self.root)
+    def load(self, dataset, progress=None):
+        if dataset in ('massvis', 'massvis_all'):
+            with self.lock:
+                self.massvis_snapshot = load_cached(self.root, self.massvis_snapshot, progress)
+                return self.massvis_snapshot
         if re.fullmatch(UPLOAD_ID, dataset):
-            return self.uploads.load(dataset)
-        if dataset not in RUNS:
-            raise FileNotFoundError('Predictions unavailable')
-        with self.lock:
-            return load_cached(self.root, dataset, self.snapshots)
+            return self.uploads.load(dataset, progress)
+        raise FileNotFoundError('Predictions unavailable')
+
+    def report(self, dataset, progress=None):
+        metadata, _ = self.load(dataset, progress)
+        return {key: value for key, value in metadata.items() if key != 'source_hashes'}
+
+    def train_and_test(self, config, progress=None):
+        required = {'dataset', 'target', 'mode', 'models', 'train_percent'}
+        if (not isinstance(config, dict) or not required <= config.keys()
+                or config.keys() - required - {'selected_group'}
+                or not isinstance(config['dataset'], str)):
+            raise ValueError('Invalid model settings.')
+        if not self.training_lock.acquire(blocking=False):
+            raise UploadError('A model is training. Try again when it finishes.', 409)
+        try:
+            dataset = config['dataset']
+            return evaluate(*self.load(dataset, progress), threads=self.cpu_threads, progress=progress,
+                            **{key: value for key, value in config.items() if key != 'dataset'})
+        finally:
+            self.training_lock.release()
 
     def analysis(self, dataset, x, y, statistic):
         metadata, maps = self.load(dataset)
@@ -134,6 +153,31 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def reply_operation(self, operation):
+        if PROGRESS_MIME not in self.headers.get('Accept', ''):
+            self.reply(operation())
+            return
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header('Content-Type', PROGRESS_MIME)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+
+        def emit(record):
+            self.wfile.write((json.dumps(record, allow_nan=False) + '\n').encode())
+            self.wfile.flush()
+
+        def progress(message, completed=None, total=None):
+            emit(dict(progress=dict(message=message, completed=completed, total=total)))
+
+        try:
+            emit(dict(result=operation(progress=progress)))
+        except (FileNotFoundError, ValueError, AssertionError) as error:
+            emit(dict(error=str(error)))
+        except (KeyError, StopIteration):
+            emit(dict(error='Predictions unavailable'))
+
     def send_head(self):
         url = urlsplit(self.path)
         path = unquote(url.path)
@@ -169,27 +213,38 @@ class Handler(SimpleHTTPRequestHandler):
         return None
 
     def do_POST(self):
-        if self.path != '/api/lab/uploads':
+        if self.path not in ('/api/lab/uploads', '/api/lab/evaluate'):
             self.reply(dict(error='Unknown endpoint'), 404)
             return
         try:
             origin = self.headers.get('Origin')
             if (self.headers.get('Sec-Fetch-Site') == 'cross-site'
                     or (origin and urlsplit(origin).netloc != self.headers.get('Host'))):
-                raise UploadError('Upload from the lab page on this server.', 403)
+                raise UploadError('Send this request from the lab page on this server.', 403)
+            is_upload = self.path == '/api/lab/uploads'
             try:
                 size = int(self.headers.get('Content-Length', ''))
             except ValueError as error:
-                raise UploadError('The upload needs a Content-Length.', 411) from error
-            if not 0 < size <= MAX_FORM_BYTES:
-                raise UploadError('Upload a batch of at most 40 MB.', 413)
+                raise UploadError('The request needs a Content-Length.', 411) from error
+            if not 0 < size <= (MAX_FORM_BYTES if is_upload else 8192):
+                raise UploadError('Upload a batch of at most 40 MB.' if is_upload
+                                  else 'Model settings are too large or empty.', 413)
             self.connection.settimeout(60)
             body = self.rfile.read(size)
             if len(body) != size:
-                raise UploadError('The upload ended before all files arrived.')
-            self.reply(self.visualizer.uploads.start(*parse_upload(self.headers.get('Content-Type'), body)), 202)
+                raise UploadError('The request ended before all data arrived.')
+            if is_upload:
+                self.reply(self.visualizer.uploads.start(*parse_upload(self.headers.get('Content-Type'), body)), 202)
+            else:
+                if self.headers.get_content_type() != 'application/json':
+                    raise UploadError('Send model settings as JSON.', 415)
+                self.reply_operation(partial(self.visualizer.train_and_test, json.loads(body)))
         except UploadError as error:
             self.reply(dict(error=str(error)), error.status)
+        except FileNotFoundError as error:
+            self.reply(dict(error=str(error)), 404)
+        except ValueError as error:
+            self.reply(dict(error=str(error)), 400)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             pass
 
@@ -203,7 +258,7 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == '/api/reports':
                 self.reply(self.visualizer.catalog())
             elif url.path == '/api/report':
-                self.reply(self.visualizer.load(query.get('dataset', 'massvis'))[0])
+                self.reply_operation(partial(self.visualizer.report, query.get('dataset', 'massvis')))
             elif url.path == '/api/analysis':
                 self.reply(self.visualizer.analysis(query.get('dataset', 'massvis'),
                                                     query.get('x', ''), query.get('y', ''), query.get('statistic', 'mean')))
@@ -217,7 +272,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.reply((directory / f'images/{match[2]}.webp').read_bytes(), mime='image/webp')
             else:
                 self.reply(dict(error='Unknown endpoint'), 404)
-        except (FileNotFoundError, KeyError, StopIteration):
+        except FileNotFoundError as error:
+            self.reply(dict(error=str(error)), 404)
+        except (KeyError, StopIteration):
             self.reply(dict(error='Predictions unavailable'), 404)
         except (ValueError, AssertionError) as error:
             self.reply(dict(error=str(error)), 400)

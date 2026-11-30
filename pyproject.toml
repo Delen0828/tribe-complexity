@@ -24,7 +24,7 @@ encode = [
     "imageio-ffmpeg==0.6.0",
     "nibabel>=5.3,<6",
 ]
-web = ["nilearn>=0.14,<0.15", "matplotlib>=3.8", "pillow==11.3.0"]
+web = ["nilearn>=0.14,<0.15", "matplotlib>=3.8", "pillow==11.3.0", "scikit-learn>=1.5,<2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

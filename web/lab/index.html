@@ -11,82 +11,110 @@
 <body>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="/lab/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Stimulus Brain</a>
-      <nav aria-label="Main navigation">
-        <a href="/lab/" aria-current="page">Lab</a>
-      </nav>
+      <h1 class="site-title"><a class="brand" href="/lab/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Stimulus Brain</a></h1>
     </div>
   </header>
   <main class="shell">
-    <section class="hero" aria-labelledby="lab-heading">
-      <div>
-        <p class="eyebrow">Cortical response explorer</p>
-        <h1 id="lab-heading">Stimulus Brain Lab</h1>
-        <p>Compare whole-brain fMRI predictions across groups of images.</p>
-      </div>
-      <dl class="model-info">
-        <div><dt>Encoder</dt><dd>TRIBE v2</dd></div>
-        <div><dt>Surface</dt><dd>fsaverage5</dd></div>
-        <div><dt>Time point</dt><dd>Stimulus onset</dd></div>
-      </dl>
-    </section>
     <div class="workspace">
-      <aside class="panel sidebar" aria-labelledby="dataset-heading">
-        <h2 id="dataset-heading">Dataset</h2>
-        <div class="source-toggle" aria-label="Dataset source">
-          <button type="button" id="example-mode" aria-pressed="true">Example</button>
-          <button type="button" id="upload-mode" aria-pressed="false">Upload</button>
-        </div>
-        <div id="example-panel">
-          <label for="dataset">Example dataset</label>
-          <select id="dataset"><option value="massvis">MASSVIS</option></select>
-          <p id="dataset-description" class="help">A set of 12 charts and infographics with saved TRIBE v2 responses and human complexity ratings.</p>
-          <a class="text-link" href="https://massvis.mit.edu/">About MASSVIS</a>
-        </div>
-        <form id="upload-panel" hidden>
-          <label for="title">Dataset name <span class="optional">optional</span></label>
-          <input id="title" maxlength="80" placeholder="My image dataset">
-          <label for="images">Stimulus images</label>
-          <input type="file" id="images" accept="image/png,image/jpeg,image/webp" multiple required aria-describedby="image-help">
-          <p class="help" id="image-help">Choose 1–19 still PNG, JPEG, or WebP images. Up to 5 MB each and 40 MB total.</p>
-          <fieldset id="group-editor" hidden>
-            <legend>Image groups <span class="optional">optional</span></legend>
-            <label for="group-name" class="sr-only">Group name</label>
-            <div class="group-entry">
-              <input id="group-name" maxlength="48" placeholder="Group name">
-              <button class="secondary" id="add-group" type="button">Add group</button>
-            </div>
-            <p class="help" id="group-assignment-help" hidden>Check every group that applies to each image.</p>
-            <ul id="upload-groups" class="upload-groups" aria-label="Created groups"></ul>
-            <ul id="files" class="upload-files"></ul>
-          </fieldset>
-          <button class="primary" type="submit" id="run" disabled>Run TRIBE v2 inference</button>
-        </form>
-        <p class="help upload-status" id="upload-status" role="status" hidden></p>
-        <button type="button" id="open-upload" class="secondary" hidden>Open uploaded results</button>
-        <div class="sidebar-controls" id="analysis-controls" hidden>
-          <h2>Analysis</h2>
-          <label for="group">Group by</label>
-          <select id="group"></select>
-          <label for="statistic">Response</label>
-          <select id="statistic">
-            <option value="mean">Group mean</option>
-            <option value="contrast">Difference from dataset mean</option>
-          </select>
-          <label for="views">Brain views</label>
-          <select id="views">
-            <option value="inferior">Inferior view</option>
-            <option value="four">Lateral and medial views</option>
-            <option value="all">All views</option>
-          </select>
-        </div>
+      <aside class="sidebar">
+        <section class="panel" aria-labelledby="dataset-heading">
+          <h2 id="dataset-heading">Dataset</h2>
+          <div class="source-toggle" aria-label="Dataset source">
+            <button type="button" id="example-mode" aria-pressed="true">Example</button>
+            <button type="button" id="upload-mode" aria-pressed="false">Upload</button>
+          </div>
+          <div id="example-panel">
+            <label for="dataset">Example dataset</label>
+            <select id="dataset"><option value="massvis">MASSVIS</option></select>
+            <a class="text-link" href="https://massvis.mit.edu/">About MASSVIS</a>
+          </div>
+          <form id="upload-panel" hidden>
+            <label for="title">Dataset name <span class="optional">optional</span></label>
+            <input id="title" maxlength="80" placeholder="My image dataset">
+            <label for="images">Stimulus images</label>
+            <input type="file" id="images" accept="image/png,image/jpeg,image/webp" multiple required aria-describedby="image-help">
+            <p class="help" id="image-help">1–19 still PNG, JPEG, or WebP images. 5 MB each, 40 MB total.</p>
+            <fieldset id="group-editor" hidden>
+              <legend>Image groups <span class="optional">optional</span></legend>
+              <label for="group-name" class="sr-only">Group name</label>
+              <div class="group-entry">
+                <input id="group-name" maxlength="48" placeholder="Group name">
+                <button class="secondary" id="add-group" type="button">Add group</button>
+              </div>
+              <ul id="upload-groups" class="upload-groups" aria-label="Created groups"></ul>
+              <ul id="files" class="upload-files"></ul>
+            </fieldset>
+            <button class="primary" type="submit" id="run" disabled>Run TRIBE v2 inference</button>
+          </form>
+          <p class="help upload-status" id="upload-status" role="status" hidden></p>
+          <button type="button" id="open-upload" class="secondary" hidden>Open uploaded results</button>
+          <p class="help" id="dataset-status" role="status" hidden></p>
+          <progress class="panel-progress" id="dataset-progress" aria-label="Dataset loading" hidden></progress>
+          <div class="sidebar-controls" id="analysis-controls" hidden>
+            <h2>Analysis</h2>
+            <label for="group">Group by</label>
+            <select id="group"></select>
+            <label for="statistic">Response</label>
+            <select id="statistic">
+              <option value="mean">Group mean</option>
+              <option value="contrast">Difference from dataset mean</option>
+            </select>
+            <label for="views">Brain views</label>
+            <select id="views">
+              <option value="inferior">Inferior view</option>
+              <option value="four">Lateral and medial views</option>
+              <option value="all">All views</option>
+            </select>
+          </div>
+        </section>
+        <section class="panel" id="evaluation-panel" aria-labelledby="evaluation-heading" hidden>
+          <h2 id="evaluation-heading">Predict from fMRI</h2>
+          <p id="evaluation-target" class="help"></p>
+          <form id="evaluation-form">
+            <fieldset id="evaluation-settings">
+              <div id="prediction-mode-field" hidden>
+                <label for="prediction-mode">Predict</label>
+                <select id="prediction-mode">
+                  <option value="classification">Group label</option>
+                  <option value="regression">Numeric value</option>
+                </select>
+              </div>
+              <fieldset id="model-choices">
+                <legend>Models to compare</legend>
+                <label><input type="checkbox" value="ridge" checked> Ridge</label>
+                <label><input type="checkbox" value="rbf"> RBF SVM</label>
+                <label><input type="checkbox" value="tree"> Decision tree</label>
+                <label data-regression-only hidden><input type="checkbox" value="linear" disabled> Linear regression</label>
+                <label data-regression-only hidden><input type="checkbox" value="lasso" disabled> Lasso</label>
+              </fieldset>
+              <label for="train-percent">Training set (%)</label>
+              <div class="split-fields">
+                <input id="train-percent" type="number" min="1" max="99" step="1" value="80" required>
+                <output id="test-percent" for="train-percent">20% test</output>
+              </div>
+              <button class="primary" id="train-models" type="submit">Train and test</button>
+            </fieldset>
+          </form>
+          <p id="evaluation-status" class="help" role="status" hidden></p>
+          <progress class="panel-progress" id="evaluation-progress" aria-label="Model training and testing" hidden></progress>
+        </section>
       </aside>
       <div class="results">
+        <section id="evaluation-results" class="panel" aria-labelledby="performance-heading" hidden>
+          <div class="panel-heading">
+            <div>
+              <h2 id="performance-heading">Test set performance</h2>
+              <p id="performance-summary" class="help"></p>
+            </div>
+          </div>
+          <div id="performance-tables"></div>
+          <p id="performance-baseline" class="help"></p>
+        </section>
         <section class="panel map-panel" aria-labelledby="results-heading">
           <div class="panel-heading">
             <div>
               <h2 id="results-heading">Whole-brain responses</h2>
-              <p class="help" id="results-description">Select a dataset to explore its simulated fMRI responses.</p>
+              <p class="help" id="results-description" hidden></p>
             </div>
             <div id="scale" class="scale" hidden>
               <span>Response (model units)</span>

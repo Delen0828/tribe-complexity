@@ -1,6 +1,5 @@
-"""Simulate image responses and independently decode saved cortical signals."""
+"""Simulate cortical responses to image stimuli."""
 
-from ._decoder import decode
 from ._responses import simulate
 
-__all__ = ["simulate", "decode"]
+__all__ = ["simulate"]

@@ -14,7 +14,6 @@
       <a class="brand" href="/lab/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Stimulus Brain</a>
       <nav aria-label="Main navigation">
         <a href="/lab/" aria-current="page">Lab</a>
-        <a href="/web/">Research archive</a>
       </nav>
     </div>
   </header>
@@ -50,7 +49,17 @@
           <label for="images">Stimulus images</label>
           <input type="file" id="images" accept="image/png,image/jpeg,image/webp" multiple required aria-describedby="image-help">
           <p class="help" id="image-help">Choose 1–19 still PNG, JPEG, or WebP images. Up to 5 MB each and 40 MB total.</p>
-          <ul id="files" class="upload-files"></ul>
+          <fieldset id="group-editor" hidden>
+            <legend>Image groups <span class="optional">optional</span></legend>
+            <label for="group-name" class="sr-only">Group name</label>
+            <div class="group-entry">
+              <input id="group-name" maxlength="48" placeholder="Group name">
+              <button class="secondary" id="add-group" type="button">Add group</button>
+            </div>
+            <p class="help" id="group-assignment-help" hidden>Check every group that applies to each image.</p>
+            <ul id="upload-groups" class="upload-groups" aria-label="Created groups"></ul>
+            <ul id="files" class="upload-files"></ul>
+          </fieldset>
           <button class="primary" type="submit" id="run" disabled>Run TRIBE v2 inference</button>
         </form>
         <p class="help upload-status" id="upload-status" role="status" hidden></p>

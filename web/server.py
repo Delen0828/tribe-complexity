@@ -10,48 +10,19 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 import threading
 import webbrowser
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
-import numpy as np
+from web.analysis import aggregate_xy
+from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
+from web.massvis import EXAMPLE_PATH, RUNS, load_cached, load_example
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src/tribe'))
-sys.path.insert(0, str(ROOT))
-from dataset import attribute_metadata, load_predictions, report_rows
-from studies import study_variables
-from web.analysis import aggregate_xy, complexity_tertiles
-from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, load_example, parse_upload
-
-STUDIES = {
-    'kylie_bar': ('kylie', 'bar'), 'kylie_area': ('kylie', 'area'),
-    'hayeong_color': ('hayeong', 'color'),
-    'hayeong_hand_drawn': ('hayeong', 'hand_drawn'),
-    'arunkumar_experiment_1': ('arunkumar', 'experiment_1'),
-    'arunkumar_experiment_2': ('arunkumar', 'experiment_2'),
-}
-TITLES = {'massvis_sample': 'MassVis · Sample', 'massvis_all': 'MassVis · All',
-          'kylie': "Kylie's study", 'hayeong': "Hayeong's study",
-          'arunkumar': "Arunkumar's study · Both experiments",
-          'ashcraft': 'Ashcraft · Controlled scatterplots'}
-PUBLIC_FILES = {
-    'index.html', 'data/massvis/annotations/output/labels.json', 'data/massvis/annotations/source/ratings.csv',
-    'data/massvis/stimuli/4849.png', 'data/studies/manifests/arunkumar.json',
-    'run/tribe/outputs/complexity_comparison/ridge_interpretability/report.json',
-    *(f'data/studies/ashcraft/{name}' for name in (
-        'study_conditions.csv', 'visual_conditions.csv', 'study_parameters.csv', 'REPRODUCTION.md',
-    )),
-}
 PUBLIC_ASSETS = re.compile(
-    r'web/[\w-]+\.(?:html|css|js)'
-    r'|web/lab/[\w-]+\.(?:html|css|js)'
-    r'|data/massvis/example/images/\d+\.webp'
-    r'|data/(?:government|news|science|vis[123])/[^/]+\.png'
-    r'|data/Arunkumar/Stimuli/(?:Expt 1 - 500 stimuli|Expt 2 - 100 stimuli)/[^/]+\.(?i:png|jpe?g)'
-    r'|run/tribe/outputs/(?:' + '|'.join(TITLES) + r')/inputs/\d+\.png'
-    r'|run/tribe/outputs/complexity_comparison/ridge_interpretability/[a-f0-9]{64}/[\w-]+\.png'
+    r'web/lab/(?:index\.html|lab\.css|lab\.js)'
+    rf'|{EXAMPLE_PATH}/images/\d+\.webp'
+    rf'|run/tribe/outputs/(?:{"|".join(RUNS)})/inputs/\d+\.png'
 )
 
 
@@ -66,104 +37,24 @@ class Visualizer:
         self.lock = threading.RLock()
         self.plot_lock = threading.Lock()
 
-    def folder(self, dataset, data=''):
-        if data:
-            relative = unquote(data).lstrip('/')
-            if relative.startswith('tribe/outputs/'):
-                relative = 'run/' + relative
-            path = (self.root / relative).resolve()
-            if path.name not in ('explorer.json', 'selection.json'):
-                raise ValueError('Invalid report path')
-            folder = path.parent
-        else:
-            if not dataset or '/' in dataset or '\\' in dataset or dataset in ('.', '..'):
-                raise ValueError('Invalid dataset')
-            folder = (self.outputs / STUDIES.get(dataset, (dataset,))[0]).resolve()
-        if not folder.is_relative_to(self.root) or not folder.is_dir():
-            raise FileNotFoundError('Report unavailable')
-        if self.public and (folder.parent != self.outputs or folder.name not in TITLES):
-            raise FileNotFoundError('Report unavailable')
-        return folder
-
     def catalog(self):
-        items = []
-        for name in ('massvis_sample', 'massvis_all', 'kylie', 'hayeong', 'arunkumar', 'ashcraft', *STUDIES):
-            folder = self.outputs / STUDIES.get(name, (name,))[0]
-            items.append(dict(id=name, label=TITLES.get(name, name.replace('_', ' ').title()),
-                              available=(folder / 'selection.json').is_file()))
-        return items
+        return [dict(id='massvis', label='MASSVIS', available=True), *(
+            dict(id=name, label=title, available=(self.outputs / name / 'selection.json').is_file())
+            for name, title in RUNS.items())]
 
-    def load(self, dataset, data=''):
-        if not data and dataset == 'massvis':
+    def load(self, dataset):
+        if dataset == 'massvis':
             return load_example(self.root)
-        if not data and re.fullmatch(UPLOAD_ID, dataset):
+        if re.fullmatch(UPLOAD_ID, dataset):
             return self.uploads.load(dataset)
-        folder = self.folder(dataset, data)
-        path = folder / 'selection.json'
+        if dataset not in RUNS:
+            raise FileNotFoundError('Predictions unavailable')
         with self.lock:
-            selection = json.loads(path.read_text())
-            rows = report_rows(selection['rows'], folder, allow_partial=True)
-            files = [path] + [folder / f'prediction_{r["index"]}{suffix}'
-                             for r in rows for suffix in ('.npz', '.json')]
-            fingerprint = hashlib.sha256(json.dumps([
-                (str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files]).encode()).hexdigest()
-            snapshot = self.snapshots.get(folder)
-            if snapshot is None or snapshot['revision'] != fingerprint:
-                maps, _ = load_predictions(rows, folder, selection['background_rgb'], selection.get('precision', 'fp32'))
-                snapshot = dict(revision=fingerprint, rows=rows, maps=maps, selection=selection, folder=folder)
-                self.snapshots[folder] = snapshot
-            self.snapshots.move_to_end(folder)
-            while len(self.snapshots) > 2:
-                self.snapshots.popitem(last=False)
-            selection = snapshot['selection']
-            attributes = selection.get('attributes', attribute_metadata())
-            title = TITLES.get(dataset) if not data else None
-            title = title or selection.get('title') or folder.name
-            selected_count = len(selection['rows'])
-            if not data and dataset in STUDIES:
-                parent, comparison_id = STUDIES[dataset]
-                manifest = json.loads((self.root / f'data/studies/manifests/{parent}.json').read_text())
-                comparison = next(c for c in manifest['comparisons'] if c['id'] == comparison_id)
-                included = set(comparison['indices'])
-                positions = [i for i, row in enumerate(snapshot['rows']) if row['index'] in included]
-                rows = [snapshot['rows'][i] for i in positions]
-                maps = snapshot['maps'][positions]
-                attributes = comparison['attributes']
-                title = comparison['title']
-                selected_count = len(included)
-            else:
-                rows, maps = snapshot['rows'], snapshot['maps']
-            if selection.get('dataset') == 'hayeong':
-                included = {row['index'] for row in selection['rows'] if row['attributes']['experiment'] == 2}
-                if not data and dataset in STUDIES:
-                    included.intersection_update(comparison['indices'])
-                positions = [i for i, row in enumerate(rows) if row['index'] in included]
-                rows, maps = [rows[i] for i in positions], maps[positions]
-                selected_count = len(included)
-                attributes = [a for a in attributes if a['key'] != 'experiment']
-            if not rows:
-                raise FileNotFoundError('No completed predictions')
-            rows, attributes = study_variables(selection.get('dataset'), rows, attributes)
-            if selection.get('dataset', 'massvis') == 'massvis':
-                rows, attributes = complexity_tertiles(rows, attributes, selection['rows'])
-            public_rows = []
-            prefix = '/' + folder.relative_to(self.root).as_posix()
-            for row in rows:
-                item = {k: v for k, v in row.items() if k not in ('source', 'sha256')}
-                item['image'] = f'{prefix}/inputs/{row["index"]}.png'
-                public_rows.append(item)
-            revision = hashlib.sha256(json.dumps([
-                fingerprint, attributes, [row['attributes'] for row in public_rows]], sort_keys=True).encode()).hexdigest()
-            metadata = dict(title=title, dataset=selection.get('dataset', 'massvis'),
-                            description=selection.get('description', ''), sampling=selection.get('sampling', ''),
-                            count=len(rows), selected_count=selected_count, complete=len(rows) == selected_count,
-                            attributes=attributes, rows=public_rows, revision=revision,
-                            selection=None if self.public else prefix + '/selection.json')
-            return metadata, maps
+            return load_cached(self.root, dataset, self.snapshots)
 
-    def analysis(self, dataset, data, x, y, statistic):
-        metadata, maps = self.load(dataset, data)
-        key = hashlib.sha256(json.dumps([metadata['revision'], dataset, data, x, y, statistic]).encode()).hexdigest()
+    def analysis(self, dataset, x, y, statistic):
+        metadata, maps = self.load(dataset)
+        key = hashlib.sha256(json.dumps(['v2', metadata['revision'], dataset, x, y, statistic]).encode()).hexdigest()
         with self.lock:
             if key not in self.grids:
                 grid = aggregate_xy(metadata['rows'], maps, metadata['attributes'], x, y, statistic)
@@ -183,7 +74,7 @@ class Visualizer:
         if cache.is_file():
             return cache.read_bytes()
         if grid_id not in self.grids and source:
-            refreshed = self.analysis(source.get('dataset', 'massvis_sample'), source.get('data', ''),
+            refreshed = self.analysis(source.get('dataset', 'massvis'),
                                       source.get('x_axis', ''), source.get('y_axis', ''), source.get('statistic', 'mean'))
             if refreshed['id'] != grid_id:
                 raise ValueError('Predictions changed; refresh the grid')
@@ -246,12 +137,8 @@ class Handler(SimpleHTTPRequestHandler):
     def send_head(self):
         url = urlsplit(self.path)
         path = unquote(url.path)
-        aliases = {'/': '/lab/', '/lab': '/lab/', '/visualizer': '/web/', '/web': '/web/'}
+        aliases = {'/': '/lab/', '/lab': '/lab/', '/visualizer': '/lab/', '/visualizer/': '/lab/'}
         target = aliases.get(path)
-        if path.startswith('/visualizer/'):
-            target = '/web/' + url.path.removeprefix('/visualizer/')
-        if path.startswith('/tribe/outputs/'):
-            target = '/run' + url.path
         if target:
             self.send_response(302)
             self.send_header('Location', urlunsplit(('', '', target, url.query, '')))
@@ -268,11 +155,11 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404)
             return None
         if self.visualizer.public:
-            if requested in (root / 'web', root / 'web/lab'):
+            if requested == root / 'web/lab':
                 requested /= 'index.html'
             asset = requested.relative_to(root).as_posix()
             if (requested.resolve() != requested or not requested.is_file() or
-                    not (asset in PUBLIC_FILES or PUBLIC_ASSETS.fullmatch(asset))):
+                    not PUBLIC_ASSETS.fullmatch(asset)):
                 self.send_error(404)
                 return None
         return super().send_head()
@@ -316,9 +203,9 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == '/api/reports':
                 self.reply(self.visualizer.catalog())
             elif url.path == '/api/report':
-                self.reply(self.visualizer.load(query.get('dataset', 'massvis_sample'), query.get('data', ''))[0])
+                self.reply(self.visualizer.load(query.get('dataset', 'massvis'))[0])
             elif url.path == '/api/analysis':
-                self.reply(self.visualizer.analysis(query.get('dataset', 'massvis_sample'), query.get('data', ''),
+                self.reply(self.visualizer.analysis(query.get('dataset', 'massvis'),
                                                     query.get('x', ''), query.get('y', ''), query.get('statistic', 'mean')))
             elif url.path == '/api/map':
                 self.reply(self.visualizer.render(query.get('id', ''), query.get('x', ''), query.get('y', ''),
@@ -342,7 +229,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=8000)
     parser.add_argument('--host', default='127.0.0.1')
-    parser.add_argument('--public', action='store_true', help='Serve only published visualizer assets and studies')
+    parser.add_argument('--public', action='store_true', help='Serve only lab assets and published results')
     parser.add_argument('--open', action='store_true', dest='open_browser', help='Open the frontend in your browser')
     parser.add_argument('--device', default='auto', help='Upload inference device (auto, cpu, cuda, or cuda:N)')
     parser.add_argument('--cpu-threads', type=int, default=2, help='PyTorch CPU threads for inference')

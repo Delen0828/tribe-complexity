@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "stimulus-brain"
 version = "0.1.0"
-description = "Simulate and decode saved TRIBE v2 cortical responses"
+description = "Simulate cortical responses to images with TRIBE v2"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -24,11 +24,7 @@ encode = [
     "imageio-ffmpeg==0.6.0",
     "nibabel>=5.3,<6",
 ]
-decode = ["nibabel>=5.3,<6", "nimare==0.5.5"]
 web = ["nilearn>=0.14,<0.15", "matplotlib>=3.8", "pillow==11.3.0"]
-
-[project.scripts]
-stimulus-brain = "stimulus_brain.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

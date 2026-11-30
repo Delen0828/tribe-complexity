@@ -20,42 +20,20 @@ from stimulus_brain import simulate
 from stimulus_brain._io import read_json, write_json
 from stimulus_brain._responses import load_response_run, read_response
 
-from web.analysis import complexity_tertiles
-
-EXAMPLE_PATH = 'data/massvis/example'
 UPLOAD_PATH = 'run/lab/uploads'
 UPLOAD_ID = r'upload-[a-f0-9]{32}'
 MAX_IMAGES = 19
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_UPLOAD_BYTES = 40 * 1024 * 1024
-MAX_FORM_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
+MAX_METADATA_BYTES = 128 * 1024
+MAX_FORM_BYTES = MAX_UPLOAD_BYTES + MAX_METADATA_BYTES + 64 * 1024
 IMAGE_SUFFIXES = {'PNG': 'png', 'JPEG': 'jpg', 'WEBP': 'webp'}
-CATEGORIES = {'G': 'Government', 'I': 'Infographic', 'N': 'News', 'S': 'Science'}
 
 
 class UploadError(ValueError):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
-
-
-def load_example(root):
-    folder = root / EXAMPLE_PATH
-    manifest = read_json(folder / 'manifest.json')
-    rows = [dict(index=row['index'], score=row['score'], filename=row['filename'],
-                 attributes={'complexity': 0, 'category': row['attributes']['category']},
-                 image=f'/{EXAMPLE_PATH}/images/{row["index"]}.webp')
-            for row in manifest['rows']]
-    attributes = [dict(key='complexity', label='Perceived complexity', kind='bin'),
-                  dict(key='category', label='Source category', kind='category', values=CATEGORIES)]
-    rows, attributes = complexity_tertiles(rows, attributes, rows)
-    with np.load(folder / 'maps.npz', allow_pickle=False) as saved:
-        maps = saved['maps']
-    if maps.shape != (len(rows), 20484) or maps.dtype != np.float32 or not np.isfinite(maps).all():
-        raise ValueError('Invalid MASSVIS example responses')
-    revision = hashlib.sha256((folder / 'manifest.json').read_bytes() + maps.tobytes()).hexdigest()
-    return (dict(dataset='massvis', title='MASSVIS', attributes=attributes, rows=rows,
-                 count=len(rows), selected_count=len(rows), complete=True, revision=revision), maps)
 
 
 def parse_upload(content_type, body):
@@ -83,7 +61,7 @@ def parse_upload(content_type, body):
             seen_metadata = True
             try:
                 payload = part.get_payload(decode=True)
-                if len(payload) > 4096:
+                if len(payload) > MAX_METADATA_BYTES:
                     raise ValueError
                 metadata = json.loads(payload.decode('utf-8'))
             except (TypeError, ValueError) as error:
@@ -99,12 +77,19 @@ def parse_upload(content_type, body):
     if not isinstance(metadata, dict):
         raise UploadError('Invalid dataset name or groups.')
     title = metadata.get('title', '')
-    groups = metadata.get('groups', [''] * len(images))
-    if (not isinstance(title, str) or len(title) > 80 or not isinstance(groups, list)
-            or len(groups) != len(images) or any(not isinstance(group, str) or len(group) > 48 for group in groups)):
+    memberships = metadata.get('groups', [[] for _ in images])
+    if (not isinstance(title, str) or len(title) > 80 or not isinstance(memberships, list)
+            or len(memberships) != len(images)):
         raise UploadError('Invalid dataset name or groups.')
+    groups = []
+    for names in memberships:
+        if isinstance(names, str):
+            names = [names]
+        if not isinstance(names, list) or any(not isinstance(name, str) or len(name) > 48 for name in names):
+            raise UploadError('Invalid dataset name or groups.')
+        groups.append(list(dict.fromkeys(name.strip() for name in names if name.strip())))
     title = title.strip() or 'Uploaded dataset'
-    return title, [(name, payload, group.strip() or 'All images') for (name, payload), group in zip(images, groups)]
+    return title, [(name, payload, labels) for (name, payload), labels in zip(images, groups)]
 
 
 class Uploads:
@@ -218,7 +203,7 @@ class Uploads:
         maps = np.stack([read_response(path.parent, manifest['responses'][key])[0][0]
                          for key in manifest['expected_ids']])
         attributes = [
-            dict(key='group', kind='category', label='Uploaded group'),
+            dict(key='group', kind='membership', label='Uploaded group'),
             dict(key='stimulus', kind='category', label='Individual image',
                  values={str(row['index']): row['filename'] for row in rows}),
         ]

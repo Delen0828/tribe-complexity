@@ -10,6 +10,8 @@ const imageCount = count => `${format.format(count)} ${count === 1 ? 'image' : '
 let report, analysis, selectedGroup, gallery = [], shown = 0;
 let mode = 'example', dataset = 'massvis', uploadId, uploadBusy = false;
 let reportRequest, analysisRequest;
+const groupNames = [];
+let memberships = [];
 
 async function request(url, options = {}) {
   const response = await fetch(url, {cache: 'no-store', ...options});
@@ -66,9 +68,7 @@ async function loadDataset(id) {
     const loaded = await request('/api/report?' + new URLSearchParams({dataset: id}), {signal: controller.signal});
     if (controller.signal.aborted) return;
     report = loaded;
-    const fields = id === 'massvis_all' ? ['complexity', 'category'] : null;
-    const attributes = report.attributes.filter(attribute => !fields || fields.includes(attribute.key));
-    el('group').replaceChildren(...attributes.map(attribute => new Option(attribute.label, attribute.key)));
+    el('group').replaceChildren(...report.attributes.map(attribute => new Option(attribute.label, attribute.key)));
     el('analysis-controls').hidden = false;
     el('results-description').textContent = `${report.title} · ${imageCount(report.count)}` +
       (report.complete ? '' : ` of ${format.format(report.selected_count)} simulated`);
@@ -197,29 +197,76 @@ function setUploadBusy(busy) {
   uploadBusy = busy;
   el('images').disabled = busy;
   el('title').disabled = busy;
-  for (const input of el('files').querySelectorAll('input')) input.disabled = busy;
+  el('group-editor').disabled = busy;
   el('run').disabled = busy || Boolean(validateFiles([...el('images').files]));
+}
+
+function renderGroups() {
+  const scroll = el('files').scrollTop;
+  el('upload-groups').replaceChildren();
+  for (const name of groupNames) {
+    const item = document.createElement('li');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', `Remove group ${name}`);
+    remove.addEventListener('click', () => {
+      groupNames.splice(groupNames.indexOf(name), 1);
+      for (const groups of memberships) groups.delete(name);
+      renderGroups();
+      el('group-name').focus();
+    });
+    item.append(name, remove);
+    el('upload-groups').append(item);
+  }
+  el('group-assignment-help').hidden = !groupNames.length;
+  el('files').replaceChildren();
+  if (el('group-editor').hidden) return;
+  for (const [index, file] of [...el('images').files].entries()) {
+    const item = document.createElement('li');
+    const fields = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    legend.textContent = file.name;
+    fields.append(legend);
+    for (const name of groupNames) {
+      const label = document.createElement('label');
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = memberships[index].has(name);
+      check.addEventListener('change', () => {
+        if (check.checked) memberships[index].add(name);
+        else memberships[index].delete(name);
+      });
+      label.append(check, name);
+      fields.append(label);
+    }
+    item.append(fields);
+    el('files').append(item);
+  }
+  el('files').scrollTop = scroll;
+}
+
+function addGroup() {
+  const entry = el('group-name');
+  const name = entry.value.trim();
+  if (!name || groupNames.some(group => group.toLowerCase() === name.toLowerCase())) {
+    showStatus('upload-status', name ? 'That group already exists.' : 'Enter a group name.', true);
+    entry.focus();
+    return;
+  }
+  groupNames.push(name);
+  entry.value = '';
+  renderGroups();
+  showStatus('upload-status', '');
+  entry.focus();
 }
 
 function showFiles() {
   const files = [...el('images').files];
   const error = validateFiles(files);
-  el('files').replaceChildren();
-  if (!error) {
-    for (const [index, file] of files.entries()) {
-      const item = document.createElement('li');
-      const label = document.createElement('label');
-      const input = document.createElement('input');
-      input.id = `group-${index}`;
-      input.maxLength = 48;
-      input.placeholder = 'Group name (optional)';
-      input.setAttribute('aria-label', `Group for ${file.name}`);
-      label.htmlFor = input.id;
-      label.textContent = file.name;
-      item.append(label, input);
-      el('files').append(item);
-    }
-  }
+  memberships = files.map(() => new Set());
+  el('group-editor').hidden = Boolean(error);
+  renderGroups();
   showStatus('upload-status', files.length ? error : '', Boolean(error));
   setUploadBusy(uploadBusy);
 }
@@ -258,7 +305,7 @@ el('upload-panel').addEventListener('submit', async event => {
   const body = new FormData();
   body.append('metadata', JSON.stringify({
     title: el('title').value,
-    groups: [...el('files').querySelectorAll('input')].map(input => input.value),
+    groups: memberships.map(groups => [...groups]),
   }));
   for (const file of files) body.append('images', file);
   setUploadBusy(true);
@@ -292,6 +339,13 @@ el('group').addEventListener('change', () => {
 el('statistic').addEventListener('change', refreshAnalysis);
 el('views').addEventListener('change', refreshAnalysis);
 el('images').addEventListener('change', showFiles);
+el('add-group').addEventListener('click', addGroup);
+el('group-name').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault();
+    addGroup();
+  }
+});
 el('more').addEventListener('click', renderStimuli);
 el('open-upload').addEventListener('click', () => {
   setMode('upload');

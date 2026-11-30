@@ -1,9 +1,0 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Visualization complexity</title><link rel="stylesheet" href="style.css"></head>
-<body><main><header><h1>Visualization complexity</h1><div class="sources"><a href="https://github.com/vega/vega-datasets/blob/v2.9.0/data/cars.json">Vega Cars</a><a href="visualization_complexity.csv" download>Download CSV</a></div></header>
-<details class="methods"><summary>Data and comparison methods</summary>
-<p>All charts use the 392 Cars records with observed horsepower and fuel economy. Each audit compares a chart with the level immediately to its left. Input choices and plausible perceptual effects are identified alongside measured differences.</p>
-<p>Raster checks use the 360 × 228 chart on white, excluding gallery labels. Entropy uses 8-bit luminance. Color distance is total variation between RGB histograms. An edge pixel differs from its left or upper neighbor by at least 32 luminance units. Objects are 8-connected components below luminance 230 with at least four pixels. Text coverage counts foreground pixels in the text-only rendering. Small raster differences are reported for completeness. Visual clutter is assessed qualitatively.</p>
-<ul><!-- NOTES --></ul><a href="https://norvig.com/ngrams/count_1w.txt">Lexical reference counts</a></details>
-<div class="gallery" style="--levels:3" role="region" aria-label="Level comparisons" tabindex="0"><!-- GALLERY --></div>
-</main></body></html>

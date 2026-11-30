@@ -1,4 +1,7 @@
 """Equal-stimulus aggregation for the web analysis grid."""
+from collections import defaultdict
+from itertools import accumulate, combinations
+
 import numpy as np
 
 
@@ -22,10 +25,55 @@ def complexity_tertiles(rows, attributes, population):
     return updated, definitions
 
 
+def count_ranges(rows, key):
+    """Pick up to three contiguous ranges with the closest counts, keeping ties intact."""
+    by_value = defaultdict(list)
+    for row in rows:
+        by_value[row['attributes'][key]].append(row['index'])
+    values = sorted(by_value)
+    if len(values) <= 3:
+        return [dict(value=value, label=str(value), indices=by_value[value]) for value in values]
+
+    cumulative = list(accumulate(len(by_value[value]) for value in values))
+    total = cumulative[-1]
+    # The sum of squared group sizes is smallest when the three sizes are equal.
+    first, second = min(combinations(range(1, len(values)), 2),
+                        key=lambda cuts: (cumulative[cuts[0] - 1] ** 2
+                                          + (cumulative[cuts[1] - 1] - cumulative[cuts[0] - 1]) ** 2
+                                          + (total - cumulative[cuts[1] - 1]) ** 2))
+    groups = []
+    for start, stop in ((0, first), (first, second), (second, len(values))):
+        low, high = values[start], values[stop - 1]
+        label = str(low) if low == high else f'{low}–{high}'
+        groups.append(dict(value=low, label=label,
+                           indices=[index for value in values[start:stop] for index in by_value[value]]))
+    return groups
+
+
+def membership_groups(rows, key):
+    members = defaultdict(list)
+    for row in rows:
+        names = row['attributes'][key]
+        # Earlier uploads stored one group name per image.
+        if isinstance(names, str):
+            names = [names]
+        for name in names or ['']:
+            members[name].append(row['index'])
+    named = [dict(value=name, label=name, indices=members[name])
+             for name in sorted(members, key=str.casefold) if name]
+    if '' in members:
+        named.append(dict(value='', label='No group assigned' if named else 'All images', indices=members['']))
+    return named
+
+
 def axis_groups(rows, definition):
     if definition is None:
         return [dict(value='', label='All', indices=[r['index'] for r in rows])]
     key = definition['key']
+    if definition['kind'] == 'range':
+        return count_ranges(rows, key)
+    if definition['kind'] == 'membership':
+        return membership_groups(rows, key)
     values = sorted({row['attributes'][key] for row in rows})
     labels = definition.get('values', {})
     if definition['kind'] == 'tertile':

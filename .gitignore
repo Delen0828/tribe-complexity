@@ -1,15 +1,37 @@
-# Downloaded datasets, runtime results, and environments
-/data/*
-!/data/massvis/
-!/data/studies/
-/data/massvis/archives/
-.DS_Store
-__pycache__/
-.venv/
+# Local environments and runtime outputs
+/.venv/
 /run/
 /build/
 /dist/
 /src/*.egg-info/
+__pycache__/
+.DS_Store
 
-# Locally generated stimuli
-/data/massvis/stimuli/**/*.mp4
+# Keep the bundled MASSVIS example in Git
+/data/*
+!/data/massvis/
+/data/massvis/*
+!/data/massvis/example/
+
+# Research, analysis, and deployment files live on dev
+/.vscode/
+/docs/
+/examples/
+/tests/
+/src/tribe/
+/src/stimulus_brain/_decoder.py
+/src/stimulus_brain/cli.py
+/src/stimulus_brain/models/
+/environment.yml
+/index.html
+/MANIFEST.in
+/scripts/*
+!/scripts/start-visualizer-dev.sh
+/web/*
+!/web/__init__.py
+!/web/analysis.py
+!/web/cortical.py
+!/web/lab.py
+!/web/massvis.py
+!/web/server.py
+!/web/lab/

@@ -1,26 +1,15 @@
-data/*
-paper-label/*
-*.zip
+# Downloaded datasets, runtime results, and environments
+/data/*
+!/data/massvis/
+!/data/studies/
+/data/massvis/archives/
 .DS_Store
 __pycache__/
-
-# Local inference environment and downloaded model assets
 .venv/
-tribe/upstream/
-tribe/cache/
-tribe/*.log
-
-# Outputs from running the model
-tribe/outputs/
-
-# Thesis raster exports and independently regenerated stimuli
-SemanticsOfDataViz_HAshcraftGTUgThesis
-
-CSSE/proposal
-CSSE/showcase
-
-Vega-lite/*
+/run/
 /build/
 /dist/
 /src/*.egg-info/
-/run/
+
+# Locally generated stimuli
+/data/massvis/stimuli/**/*.mp4

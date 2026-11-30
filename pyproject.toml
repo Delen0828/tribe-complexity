@@ -25,9 +25,11 @@ encode = [
     "nibabel>=5.3,<6",
 ]
 decode = ["nibabel>=5.3,<6", "nimare==0.5.5"]
+web = ["nilearn>=0.14,<0.15", "matplotlib>=3.8", "pillow==11.3.0"]
 
 [project.scripts]
 stimulus-brain = "stimulus_brain.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["stimulus_brain*"]

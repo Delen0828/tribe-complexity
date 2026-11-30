@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore and compare simulated cortical responses to image stimuli using TRIBE v2.">
+  <title>Stimulus Brain Lab</title>
+  <link rel="stylesheet" href="lab.css">
+  <script src="lab.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/lab/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Stimulus Brain</a>
+      <nav aria-label="Main navigation">
+        <a href="/lab/" aria-current="page">Lab</a>
+        <a href="/web/">Research archive</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="lab-heading">
+      <div>
+        <p class="eyebrow">Cortical response explorer</p>
+        <h1 id="lab-heading">Stimulus Brain Lab</h1>
+        <p>Compare whole-brain fMRI predictions across groups of images.</p>
+      </div>
+      <dl class="model-info">
+        <div><dt>Encoder</dt><dd>TRIBE v2</dd></div>
+        <div><dt>Surface</dt><dd>fsaverage5</dd></div>
+        <div><dt>Time point</dt><dd>Stimulus onset</dd></div>
+      </dl>
+    </section>
+    <div class="workspace">
+      <aside class="panel sidebar" aria-labelledby="dataset-heading">
+        <h2 id="dataset-heading">Dataset</h2>
+        <div class="source-toggle" aria-label="Dataset source">
+          <button type="button" id="example-mode" aria-pressed="true">Example</button>
+          <button type="button" id="upload-mode" aria-pressed="false">Upload</button>
+        </div>
+        <div id="example-panel">
+          <label for="dataset">Example dataset</label>
+          <select id="dataset"><option value="massvis">MASSVIS</option></select>
+          <p id="dataset-description" class="help">A set of 12 charts and infographics with saved TRIBE v2 responses and human complexity ratings.</p>
+          <a class="text-link" href="https://massvis.mit.edu/">About MASSVIS</a>
+        </div>
+        <form id="upload-panel" hidden>
+          <label for="title">Dataset name <span class="optional">optional</span></label>
+          <input id="title" maxlength="80" placeholder="My image dataset">
+          <label for="images">Stimulus images</label>
+          <input type="file" id="images" accept="image/png,image/jpeg,image/webp" multiple required aria-describedby="image-help">
+          <p class="help" id="image-help">Choose 1–19 still PNG, JPEG, or WebP images. Up to 5 MB each and 40 MB total.</p>
+          <ul id="files" class="upload-files"></ul>
+          <button class="primary" type="submit" id="run" disabled>Run TRIBE v2 inference</button>
+        </form>
+        <p class="help upload-status" id="upload-status" role="status" hidden></p>
+        <button type="button" id="open-upload" class="secondary" hidden>Open uploaded results</button>
+        <div class="sidebar-controls" id="analysis-controls" hidden>
+          <h2>Analysis</h2>
+          <label for="group">Group by</label>
+          <select id="group"></select>
+          <label for="statistic">Response</label>
+          <select id="statistic">
+            <option value="mean">Group mean</option>
+            <option value="contrast">Difference from dataset mean</option>
+          </select>
+          <label for="views">Brain views</label>
+          <select id="views">
+            <option value="inferior">Inferior view</option>
+            <option value="four">Lateral and medial views</option>
+            <option value="all">All views</option>
+          </select>
+        </div>
+      </aside>
+      <div class="results">
+        <section class="panel map-panel" aria-labelledby="results-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="results-heading">Whole-brain responses</h2>
+              <p class="help" id="results-description">Select a dataset to explore its simulated fMRI responses.</p>
+            </div>
+            <div id="scale" class="scale" hidden>
+              <span>Response (model units)</span>
+              <div class="gradient"></div>
+              <div class="scale-values"><span id="scale-low"></span><span>0</span><span id="scale-high"></span></div>
+            </div>
+          </div>
+          <p id="analysis-status" class="help" role="status"></p>
+          <div id="maps" class="map-grid"></div>
+        </section>
+        <section id="stimuli-panel" class="panel stimuli-panel" aria-labelledby="stimuli-heading" hidden>
+          <div class="panel-heading">
+            <div>
+              <h2 id="stimuli-heading">Group stimuli</h2>
+              <p class="help" id="stimuli-count"></p>
+            </div>
+          </div>
+          <div id="stimuli" class="stimulus-grid"></div>
+          <button class="secondary" id="more" type="button" hidden>Show more images</button>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

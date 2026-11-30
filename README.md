@@ -1,108 +1,70 @@
-# TRIBE v2 as a simulated brain
+# Stimulus Brain Lab
 
-`stimulus-brain` takes a folder of study images and a JSON file of labels. It uses pretrained TRIBE v2 to simulate one cortical fMRI response per image, then scores the saved responses with one or more pretrained models. The output directory contains the response bundle and a single predictions CSV.
+Explore simulated whole-brain fMRI responses to images with TRIBE v2. The lab includes 12 MASSVIS charts and infographics with saved predictions. Group them by human complexity rating or source category, switch cortical views, and inspect the images behind each group mean. The lab also displays differences from the dataset mean on a shared scale in model units. These are model predictions of an average subject at stimulus onset.
 
-## Install
+## Start the lab
 
-Use Python 3.11 and Git. The encoder and decoder were tested on Linux x86-64. A first run needs about 4.8 GB for the TRIBE v2 and V-JEPA 2 weights, plus space for Python dependencies. Allow at least 8 GB of available RAM for CPU encoding.
+Use Python 3.11 from the repository root. The example uses saved predictions and can run without model weights.
 
-```bash
+```sh
 python3.11 -m venv .venv
 source .venv/bin/activate
+python -m pip install '.[web]'
+./scripts/start-visualizer-dev.sh
+```
+
+Open **http://127.0.0.1:8000/lab/**. The original study explorers are available from **Research archive**.
+
+To enable upload inference, also install the pinned encoder dependencies. For a CPU-only install on Linux, install the CPU wheels before adding the encoder extra.
+
+```sh
 python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.6.0 torchvision==0.21.0
-python -m pip install '.[encode]'
+python -m pip install '.[web,encode]'
+./scripts/start-visualizer-dev.sh --device auto
 ```
 
-For CUDA, install matching CUDA builds of PyTorch 2.6.0 and Torchvision 0.21.0 and use `--device cuda`. The encoder defaults to CPU with two PyTorch threads. `--cpu-threads` adjusts CPU inference parallelism, and `--device auto` selects CUDA when available. MoviePy supplies FFmpeg.
+Choose **Upload**, select 1–19 still PNG, JPEG, or WebP images, and optionally name the dataset and assign an image group to each file. Images can be up to 5 MiB each, 40 MiB per batch, and 16 megapixels per image. The lab can display each group or each image individually. It runs one inference job at a time. Keep the results URL to reopen a run. This URL grants access to the results and their thumbnails to anyone who has it.
 
-The bundled MASSVIS model and custom affine checkpoints also work in a prediction-only installation with `pip install .`. Add the `decode` extra to use Gradec, whose asset cache needs about 0.73 GB. The model downloads are checked against pinned SHA-256 hashes. [TRIBE v2 model card](https://huggingface.co/facebook/tribev2)
+The first inference needs about 4.8 GB for the pretrained checkpoints. CPU inference needs at least 8 GB of available RAM and may take several minutes per image. The launcher defaults to CUDA when available, with CPU as the fallback. Use `--device cpu` to force CPU, `--device cuda` with a matching CUDA PyTorch build, or `--cpu-threads N` to tune CPU inference. Downloaded weights and job results are stored under `run/`. The originals sent through the lab are removed after inference finishes.
 
-## First example: MASSVIS
+## MASSVIS and repository layout
 
-From the repository root, extract the MASSVIS image archives so that folders such as `government/`, `science/` and `vis1/` sit under `data/`. The shell script converts the repository's published annotations to the input JSON format, simulates the responses and applies the frozen MASSVIS complexity model. `MASSVIS_DATA_DIR` can point to another image root with the same layout. [MASSVIS dataset](https://massvis.mit.edu/) · [Complexity annotation provenance](label/README.md)
-
-```bash
-./examples/run_massvis.sh run/massvis --device auto
-head -n 3 run/massvis/predictions.csv
-```
-
-The default selects two images at opposite ends of the held-out rating range. With `MASSVIS_LIMIT=0`, the script selects the entire 1,159-image duplicate-grouped holdout. Use a separate output directory when the selection changes. `MASSVIS_SCOPE=all MASSVIS_LIMIT=0` selects all 5,800 annotated images and records each image's training or holdout partition. The full corpus needs a readable copy of image 4259, which is truncated in the local archive. [Image recovery procedure](label/stats/README.md#parcel-control-and-matched-baselines)
-
-The Ridge model was fit on 4,641 training responses using their human complexity ratings and all 61,452 simulated response values. Its holdout MAE was 8.44 points on the 0–100 rating scale. The example carries the observed rating in `labels_json` for comparison. The bundled model is intended for chart images, and its regression scores are unclipped. [Training and holdout analysis](label/stats/README.md) · [Checkpoint provenance](src/stimulus_brain/models/massvis-complexity.json)
-
-## Run your own study
-
-Create a UTF-8 JSON file with a `stimuli` array. IDs must be unique and case-sensitive. Each `image` is a path relative to the image directory and can include subdirectories. Use the `labels` object for study annotations, including nested values, or use `{}` when you only need an ID and path.
-
-```json
-{
-  "stimuli": [
-    {"stimulus_id": "s001", "image": "charts/bar.png", "labels": {"chart_type": "bar"}},
-    {"stimulus_id": "s002", "image": "charts/line.png", "labels": {"chart_type": "line"}}
-  ]
-}
-```
-
-```bash
-stimulus-brain run study/images study/labels.json --output-dir run/study \
-  --model massvis-complexity
-```
-
-Repeat `--model` to combine pretrained models in the same CSV.
-
-| Model | Output |
+| Path | Contents |
 | --- | --- |
-| `massvis-complexity` | Predicted mean human complexity rating from a frozen Ridge model fitted on MASSVIS. |
-| `gclda-terms` | Ranked neuroscience terms from the pretrained Gradec Neurosynth GC-LDA model. Install `.[decode]`. Use `--top-k` to limit the terms per image. |
-| Path to a `.npz` | One or more numeric metrics from a custom pretrained affine checkpoint. |
+| `web/` | Lab, HTTP API, rendering, and the study explorers |
+| `src/stimulus_brain/` | Installable simulation and decoding package |
+| `src/tribe/` | Research scripts for simulating and analyzing reference studies |
+| `data/massvis/` | Bundled lab example, annotations, stimuli, references, and historical output |
+| `data/studies/` | Study manifests and the Ashcraft study |
+| `scripts/` | Lab launchers and the example dataset builder |
+| `run/` | Local model cache, batch outputs, and uploaded dataset results |
 
-To use a custom checkpoint, save `metric_names` as a one-dimensional Unicode array, `weights` as a floating-point array of shape `(metrics, 3, 20484)` and `intercepts` as a floating-point array of shape `(metrics,)`. Each score is the sum of elementwise weights times the native response, plus its intercept. Export any fitted feature standardization into the weights and intercepts before use. Train against the response geometry and time order described below.
+The bundled MASSVIS example uses three images from each source category, with ratings near 20, 50, and 80. The example manifest records source and prediction hashes. When a larger MASSVIS run exists under `run/tribe/outputs/massvis_all/`, the lab also offers the full dataset and reports how many simulations are available. For instructions to run the full collection or regenerate the bundled example, see the [MASSVIS data notes](data/massvis/README.md).
 
-## Outputs and replay
+## Run simulation and decoding from the CLI
 
-```text
-run/study/
-├── fmri/
-│   ├── responses.json
-│   └── <one NPZ per stimulus>
-├── predictions.csv
-└── prediction.json
+The CLI simulation takes a CSV with `stimulus_id`, `modality`, and `media_path` columns. Use `image` for the modality and image paths relative to the CSV. It presents each image in a separate three-second static clip and saves a validated fMRI response bundle. Each response stores three samples (0, 1, and 2 seconds) across 20,484 fsaverage5 vertices, in left-then-right hemisphere order.
+
+```sh
+stimulus-brain simulate study/stimuli.csv --output-dir run/study/fmri --device auto
+python -m pip install '.[decode]'
+stimulus-brain decode run/study/fmri --output-dir run/study/terms --top-k 10
 ```
 
-- `fmri/responses.json` maps stimulus IDs to NPZ files and records image hashes, study metadata and the encoding protocol. Each NPZ contains a finite float32 `signal` of shape `(3, 20484)` and `times_seconds` equal to `[0, 1, 2]`. Vertices are ordered left hemisphere then right, with 10,242 vertices per fsaverage5 hemisphere including the medial wall.
-- `predictions.csv` has one row per stimulus, model and metric. The `prediction` column holds the score. `rank` is populated for Gradec terms. The `image` and `labels_json` columns carry study metadata for joining or evaluation. The scoring models receive only the response array and timestamps.
-- `prediction.json` records the model provenance, response manifest hash and CSV hash.
+The decoder uses the first response sample to rank terms from the pretrained Gradec Neurosynth GC-LDA model. The [Python API](src/stimulus_brain/__init__.py) exposes the same two stages.
 
-Each input is presented on an independent timeline as a three-second static clip with a white background. The encoder exports the average-subject signal in native model units at 1 Hz, with stimulus-onset timestamps. Gradec scores t=0 after removing the medial wall and retaining positive spatial z-scores. Gradec scores are term-association weights.
+## Tests
 
-The `run` command resumes from validated responses. A change to labels alone updates the metadata and CSV while reusing the arrays. Changed image bytes, stimulus IDs or encoder settings require a new output directory.
-
-You can run the stages independently and move the `fmri/` bundle to a prediction-only machine.
-
-```bash
-stimulus-brain simulate study/images study/labels.json --output-dir run/study/fmri
-stimulus-brain predict run/study/fmri --output-dir run/study --model massvis-complexity
+```sh
+PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python -m unittest discover -s src/tribe -v
+python -m unittest discover -s data/massvis/annotations -v
 ```
 
-The Python API exposes the same stages.
+The research tests use local study inputs and optional dependencies. With the lab running, an installed Playwright test runner and Chromium can exercise grouped MASSVIS maps, the upload limit, and real inference on bundled MASSVIS images.
 
-```python
-from stimulus_brain import predict, run_study, simulate
-
-csv_path = run_study("study/images", "study/labels.json",
-                     output_dir="run/study", models=["massvis-complexity"])
+```sh
+node tests/test_lab.cjs http://127.0.0.1:8000/
 ```
 
-The legacy CSV input to `simulate` and the standalone `decode` terms export are still available.
-
-## Tests and provenance
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-`label/stats/export_massvis_model.py` can regenerate the bundled checkpoint from the verified response cache and reproduce the prior grouped holdout predictions. See the analysis setup and prerequisite runs in the [MASSVIS statistics README](label/stats/README.md).
-
-- Package code and the synthetic image example are available under the [MIT License](LICENSE).
-- TRIBE v2 code and weights are CC BY-NC 4.0. The software pins the code revision and model snapshots. [TRIBE v2 source](https://github.com/facebookresearch/tribev2/tree/af58661791a351a448a489042a28f6c37e1c14b7) · [TRIBE v2 checkpoint](https://huggingface.co/facebook/tribev2/tree/f894e783020944dcd96e5568550afe2aa9743f9f) · [V-JEPA 2 checkpoint](https://huggingface.co/facebook/vjepa2-vitg-fpc64-256/tree/875c192b7b704b87d1e1d99345769632dd5f739a)
-- Gradec code is Apache-2.0. The pretrained Neurosynth model, surface maps and neuromaps atlas retain their upstream terms. [Gradec source](https://github.com/JulioAPeraza/gradec/tree/208330f32638ae07b5a20e7ae0c75c0bac2bccca) · [Gradec assets](https://osf.io/xzfrt/) · [neuromaps](https://github.com/netneurolab/neuromaps)
+Package code is available under the [MIT License](LICENSE). TRIBE v2 and its model weights are available under CC BY-NC 4.0. Upstream terms apply to the datasets, atlases, and model assets. [MASSVIS dataset](https://massvis.mit.edu/) · [TRIBE v2 source](https://github.com/facebookresearch/tribev2/tree/af58661791a351a448a489042a28f6c37e1c14b7) · [Gradec source](https://github.com/JulioAPeraza/gradec/tree/208330f32638ae07b5a20e7ae0c75c0bac2bccca)

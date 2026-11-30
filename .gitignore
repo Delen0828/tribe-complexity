@@ -20,3 +20,7 @@ CSSE/proposal
 CSSE/showcase
 
 Vega-lite/*
+/build/
+/dist/
+/src/*.egg-info/
+/run/

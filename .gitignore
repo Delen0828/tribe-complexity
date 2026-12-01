@@ -33,3 +33,8 @@ __pycache__/
 !/web/massvis.py
 !/web/server.py
 !/web/lab/
+
+CSSE
+paper-label
+*.zip
+tribe

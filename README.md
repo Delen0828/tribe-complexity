@@ -1,6 +1,6 @@
-# Stimulus Brain Lab
+# SimuBrain
 
-Explore simulated whole-brain fMRI responses to images. MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose any of its 31 annotations to compare group means or differences from the dataset mean. Numeric counts such as the number of colors use up to three ranges with similar group sizes. Images with the same count stay together.
+Explore simulated whole-brain fMRI responses to images. Current sample dataset MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose any of its 31 annotations to compare group means or differences from the dataset mean. 
 
 ## Start the lab
 

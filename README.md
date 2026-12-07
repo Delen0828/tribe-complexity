@@ -15,7 +15,15 @@ python -m pip install '.[web]'
 
 The lab opens at **http://127.0.0.1:8000/lab/**. Use `--no-open` for a headless machine.
 
-The MASSVIS option reads `run/tribe/outputs/massvis_all/selection.json`, matching prediction NPZ and JSON files, and the stimulus copies in the cache's `inputs/` directories. Keep the saved MASSVIS caches under `run/tribe/outputs/` when transferring them to a new checkout. The lab combines available matching predictions from the main run and supplemental runs and shows the resulting coverage. The `dev` branch's `data/massvis/README.md` documents how to generate the caches from the original dataset.
+The lab finds MASSVIS in `run/tribe/outputs/` or in the downloaded archive's `asset/run/tribe/outputs/`. Keep the extracted `asset/` directory at the repository root. The lab uses the first location with `massvis_all/selection.json`, combines matching prediction NPZ and JSON files from the main and supplemental runs there, and shows the resulting coverage. The `dev` branch's `data/massvis/README.md` documents how to generate the caches from the original dataset.
+
+## Ridge interpretability
+
+Open **Ridge interpretability** from the lab to view cortical maps for ROI ablation, grouped permutation, and signed Haufe patterns. The analysis uses all three saved TRIBE v2 time points and groups cross-validation folds by source image hash.
+
+The page reads a precomputed report. In the lab's Python environment with PyTorch installed, generate it from the complete MASSVIS cache with `python -m web.interpret_ridge`. The command uses CUDA when available and accepts `--device cpu`. It saves resumable fold checkpoints and publishes the report and maps under `run/tribe/outputs/complexity_comparison/ridge_interpretability/`.
+
+Run the numerical test with `python -m unittest web.test_interpret_ridge`. With Playwright and Chromium available, run `node web/test_interpretability.cjs` while the lab is running. Add `--fixture` to exercise the browser controls with test data before the report is generated.
 
 ## Predict labels from fMRI
 

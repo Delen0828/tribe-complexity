@@ -15,7 +15,7 @@ Usage: ./scripts/start-visualizer-dev.sh [--port PORT] [--host HOST] [--public]
 
 Starts the lab on one port (default: 127.0.0.1:8000).
 Uses an active environment, a local .venv, or the tribe Conda environment.
-Checks dependencies and uses the local MASSVIS prediction cache.
+Checks dependencies and finds MASSVIS in run/tribe/outputs or asset/run/tribe/outputs.
 Opens the lab in your browser. Use --no-open on a remote or headless machine.
 Use --public behind a public tunnel to restrict static requests to published assets.
 Upload inference selects the device automatically. Use --device cpu or --device cuda to override.

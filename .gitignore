@@ -32,6 +32,10 @@ __pycache__/
 !/web/lab.py
 !/web/massvis.py
 !/web/server.py
+!/web/interpret_ridge.py
+!/web/render_interpretability.py
+!/web/test_interpret_ridge.py
+!/web/test_interpretability.cjs
 !/web/lab/
 
 CSSE

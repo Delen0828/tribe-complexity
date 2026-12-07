@@ -9,7 +9,8 @@ from stimulus_brain._io import read_json, sha256
 from web.analysis import complexity_tertiles
 
 MASSVIS_PATH = 'run/tribe/outputs'
-SELECTION_PATH = f'{MASSVIS_PATH}/massvis_all/selection.json'
+MASSVIS_PATHS = (MASSVIS_PATH, f'asset/{MASSVIS_PATH}')
+SELECTION_PATH = 'massvis_all/selection.json'
 CACHE_FOLDERS = ('massvis_all', 'complexity_comparison/completed', 'massvis_sample',
                  'gpu_smoke', 'complexity_comparison/recovered_run')
 RECOVERED = 'complexity_comparison/recovered'
@@ -62,8 +63,12 @@ def describe(rows, population):
     return complexity_tertiles(rows, definitions, population)
 
 
-def cached_predictions(root, population):
-    outputs = root / MASSVIS_PATH
+def massvis_outputs(root):
+    return next((root / path for path in MASSVIS_PATHS
+                 if (root / path / SELECTION_PATH).is_file()), None)
+
+
+def cached_predictions(outputs, population):
     remaining = {row['index']: row for row in population}
     for name in CACHE_FOLDERS:
         directory = outputs / name
@@ -86,7 +91,7 @@ def cached_predictions(root, population):
             yield row, signal, receipt, image
 
 
-def read_cached_response(row, path, receipt_path, selection):
+def read_cached_response(row, path, receipt_path, selection, *, full=False):
     receipt = read_json(receipt_path)
     identity = dict(protocol=PROTOCOL['name'], source_sha256=row['sha256'],
                     background_rgb=selection['background_rgb'], model=TRIBE_REPO)
@@ -99,17 +104,18 @@ def read_cached_response(row, path, receipt_path, selection):
         if values.shape != (3, 20484) or not np.isfinite(values).all():
             raise ValueError(f'Invalid MASSVIS prediction for {row["index"]}')
         np.testing.assert_array_equal(saved['times'], [0, 1, 2])
-        return values[0].copy()
+        return values if full else values[0].copy()
 
 
 def load_cached(root, snapshot, progress=None):
     if progress:
         progress('Finding saved responses…')
-    path = root / SELECTION_PATH
-    if not path.is_file():
+    outputs = massvis_outputs(root)
+    if outputs is None:
         raise FileNotFoundError('MASSVIS is unavailable. Set up the local MASSVIS cache as described in README.md.')
+    path = outputs / SELECTION_PATH
     selection = read_json(path)
-    predictions = sorted(cached_predictions(root, selection['rows']), key=lambda item: item[0]['index'])
+    predictions = sorted(cached_predictions(outputs, selection['rows']), key=lambda item: item[0]['index'])
     if not predictions:
         raise FileNotFoundError('No completed MASSVIS predictions.')
     files = [path] + [f for _, signal, receipt, _ in predictions for f in (signal, receipt)]

@@ -17,14 +17,16 @@ from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 from web.analysis import aggregate_xy
 from web.evaluation import evaluate
 from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
-from web.massvis import CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, SELECTION_PATH, load_cached
+from web.massvis import CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, load_cached, massvis_outputs
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS_MIME = 'application/x-ndjson'
 PUBLIC_ASSETS = re.compile(
-    r'web/lab/(?:index\.html|lab\.css|lab\.js)'
-    rf'|{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
-    rf'|{MASSVIS_PATH}/{RECOVERED}/\d+\.png'
+    r'web/lab/(?:index\.html|lab\.(?:css|js)|interpretability\.(?:html|css|js))'
+    rf'|(?:asset/)?{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
+    rf'|(?:asset/)?{MASSVIS_PATH}/{RECOVERED}/\d+\.png'
+    rf'|{MASSVIS_PATH}/complexity_comparison/ridge_interpretability/(?:report\.json|'
+    r'[0-9a-f]{64}/(?:ablation|permutation|haufe-[0-2])-(?:both-ventral|(?:left|right)-(?:lateral|medial))\.png)'
 )
 
 
@@ -41,7 +43,7 @@ class Visualizer:
         self.training_lock = threading.Lock()
 
     def catalog(self):
-        return [dict(id='massvis', label='MASSVIS', available=(self.root / SELECTION_PATH).is_file())]
+        return [dict(id='massvis', label='MASSVIS', available=massvis_outputs(self.root) is not None)]
 
     def load(self, dataset, progress=None):
         if dataset in ('massvis', 'massvis_all'):

@@ -13,7 +13,7 @@ const fields = {
   predicted_pc: ['Predicted complexity', 'quantitative'],
   absolute_error: ['Absolute error', 'quantitative'],
   ivc: ['IVC', 'quantitative'],
-  source: ['Prediction source', 'nominal'],
+  source: ['Prediction source', 'nominal', ['TRIBE v2', 'Metadata']],
   category: ['MASSVIS category', 'nominal'],
   ivc_cell: ['IVC cell', 'ordinal', cellLevels],
   pc_cell: ['PC cell', 'ordinal', cellLevels],
@@ -40,6 +40,8 @@ const tableFields = [
 const pageSize = 15;
 const thousands = new Intl.NumberFormat();
 const collator = new Intl.Collator(undefined, {numeric: true});
+const performanceOnly = new URLSearchParams(location.search).get('view') === 'performance';
+if (performanceOnly) document.body.classList.add('performance-view');
 
 let images = [];
 let sourceRows = [];
@@ -54,6 +56,7 @@ let page = 0;
 let sort = {key: 'image_id', ascending: true};
 let filterTimer;
 let draggedField;
+let chartWidth;
 
 const filters = new Map();
 const shelfControls = new Map();
@@ -224,8 +227,11 @@ function resetEncoding() {
 function setDefaultShelves() {
   shelves = layout === 'paired'
     ? {x: {field: 'metadata_prediction'}, y: {field: 'tribe_prediction'}}
-    : {x: {field: 'observed_pc'}, y: {field: 'predicted_pc'}, color: {field: 'source'}};
-  mark = 'auto';
+    : {
+        x: {field: 'source'}, y: {field: 'absolute_error'}, column: {field: 'ivc_cell'},
+        row: {field: 'pc_cell'}, color: {field: 'source'}
+      };
+  mark = layout === 'paired' ? 'auto' : 'violin';
   updateShelves();
 }
 
@@ -342,7 +348,7 @@ async function renderChart() {
   chart = undefined;
   chartBrush = {};
   page = 0;
-  renderTable();
+  if (!performanceOnly) renderTable();
 
   const count = `${thousands.format(cohort.length)} of ${thousands.format(images.length)} images`;
   el('chart-count').textContent = layout === 'paired' ? count : `${count} · ${thousands.format(data.length)} predictions`;
@@ -358,7 +364,8 @@ async function renderChart() {
   mount.className = 'chart-mount';
   host.replaceChildren(mount);
   try {
-    const {spec, brush, equalLine} = buildChart(shelves, mark, fields, data, layout, host.clientWidth);
+    chartWidth = host.clientWidth;
+    const {spec, brush, equalLine, violin} = buildChart(shelves, mark, fields, data, layout, chartWidth);
     const result = await window.vegaEmbed(mount, spec, {actions: false, renderer: 'canvas'});
     if (mount.parentNode !== host) {
       result.finalize();
@@ -371,6 +378,8 @@ async function renderChart() {
       renderTable();
     });
     const notes = [];
+    if (violin) notes.push('Each violin is scaled to its peak density. Dots are individual predictions, jittered horizontally.');
+    else if (mark === 'violin') notes.push('A violin uses a categorical X field and a raw numeric Y field.');
     if (brush) notes.push('Drag across the chart to inspect selected images in the table.');
     if (equalLine) notes.push('The dashed line marks equal values.');
     if (Object.values(shelves).some(({field}) => field === 'prediction_gap' || field === 'error_gap')) {
@@ -429,6 +438,16 @@ function renderTable() {
 }
 
 function setup() {
+  const resize = new ResizeObserver(() => {
+    const width = el('chart').clientWidth;
+    if (width && width !== chartWidth && data.length && (shelves.column || shelves.row)) renderChart();
+  });
+  resize.observe(el('chart'));
+  if (performanceOnly && window.parent !== window) {
+    new ResizeObserver(([entry]) => {
+      window.parent.postMessage({performanceChartHeight: entry.contentRect.height}, location.origin);
+    }).observe(document.querySelector('.comparison'));
+  }
   for (const key of tableFields) {
     const heading = document.createElement('th');
     heading.scope = 'col';
@@ -474,6 +493,9 @@ function setup() {
   });
   el('reset-view').addEventListener('click', resetEncoding);
   el('clear-selection').addEventListener('click', renderChart);
+  el('prediction-table').addEventListener('toggle', () => {
+    if (el('prediction-table').open) renderTable();
+  });
   el('previous').addEventListener('click', () => { page--; renderTable(); });
   el('next').addEventListener('click', () => { page++; renderTable(); });
 }

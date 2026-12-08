@@ -40,6 +40,7 @@
           <h2 id="marks-heading"><label for="mark">Marks</label></h2>
           <select id="mark">
             <option value="auto">Auto</option>
+            <option value="violin">Violin</option>
             <option value="point">Point</option>
             <option value="bar">Bar</option>
             <option value="line">Line</option>
@@ -67,17 +68,15 @@
               <h2 id="chart-heading">Specified view</h2>
               <p class="help" id="chart-count" role="status"></p>
             </div>
-            <button id="reset-view" class="secondary" type="button">Compare sources</button>
+            <button id="reset-view" class="secondary" type="button">Reset view</button>
           </div>
           <div class="plot-scroll"><div class="plot" id="chart"></div></div>
           <p id="chart-note" class="help"></p>
         </section>
-        <section class="panel" aria-labelledby="data-heading">
+        <details class="panel" id="prediction-table">
+          <summary>Prediction comparison table</summary>
           <div class="panel-heading">
-            <div>
-              <h2 id="data-heading">Prediction comparison table</h2>
-              <p class="help" id="table-count" role="status"></p>
-            </div>
+            <p class="help" id="table-count" role="status"></p>
             <button type="button" id="clear-selection" class="secondary" hidden>Clear chart selection</button>
           </div>
           <div class="table-scroll" tabindex="0" role="region" aria-label="Prediction data">
@@ -91,7 +90,7 @@
             <span id="page-number"></span>
             <button class="secondary" id="next" type="button">Next</button>
           </nav>
-        </section>
+        </details>
       </div>
     </div>
   </main>

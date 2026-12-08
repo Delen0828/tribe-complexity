@@ -88,6 +88,7 @@ function setMode(value) {
   el('upload-mode').setAttribute('aria-pressed', String(mode === 'upload'));
   el('example-panel').hidden = mode !== 'example';
   el('upload-panel').hidden = mode !== 'upload';
+  updatePerformanceVisibility();
 }
 
 function loadExample() {
@@ -98,6 +99,7 @@ function loadExample() {
 
 function loadDataset(id) {
   requestedDataset = id;
+  updatePerformanceVisibility();
   setURL(id);
   return refreshAnalysis(true);
 }
@@ -389,13 +391,32 @@ function renderStimuli() {
   el('more').hidden = shown >= gallery.length;
 }
 
+function updatePerformanceVisibility() {
+  const saved = mode === 'example' && requestedDataset === 'massvis';
+  el('saved-performance').hidden = !saved;
+  el('explore-performance').hidden = !saved;
+  el('evaluation-results').hidden = !saved && el('trained-performance').hidden;
+  const chart = el('performance-chart');
+  if (saved && !chart.hasAttribute('src')) chart.src = 'prediction-comparison.html?view=performance';
+}
+
+window.addEventListener('message', event => {
+  const chart = el('performance-chart');
+  const height = event.data?.performanceChartHeight;
+  if (event.origin === location.origin && event.source === chart.contentWindow && Number.isFinite(height) && height > 0) {
+    chart.height = Math.ceil(height);
+  }
+});
+
 function clearEvaluation() {
   evaluationRequest?.abort();
   evaluationRequest = null;
   el('evaluation-settings').disabled = false;
   el('train-models').disabled = !selectedModels().length;
   el('evaluation-progress').hidden = true;
-  el('evaluation-results').hidden = true;
+  el('trained-performance').hidden = true;
+  el('trained-performance').open = false;
+  updatePerformanceVisibility();
   showStatus('evaluation-status', '');
 }
 
@@ -492,7 +513,8 @@ function showPerformance(result) {
     : `Baseline always predicts ${display(result.baseline.value)} (training mean).`;
   el('performance-tables').replaceChildren(overall, ...breakdowns);
   highlightGroupPerformance();
-  el('evaluation-results').hidden = false;
+  el('trained-performance').hidden = false;
+  updatePerformanceVisibility();
 }
 
 el('evaluation-form').addEventListener('submit', async event => {

@@ -112,13 +112,19 @@
       <div class="results">
         <section id="evaluation-results" class="panel" aria-labelledby="performance-heading" hidden>
           <div class="panel-heading">
-            <div>
-              <h2 id="performance-heading">Test set performance</h2>
-              <p id="performance-summary" class="help"></p>
-            </div>
+            <h2 id="performance-heading">Test set performance</h2>
+            <a class="text-link" id="explore-performance" href="prediction-comparison.html" hidden>Explore predictions</a>
           </div>
-          <div id="performance-tables"></div>
-          <p id="performance-baseline" class="help"></p>
+          <div id="saved-performance" hidden>
+            <p class="help">Saved MASSVIS Ridge results · Shared held-out folds</p>
+            <iframe id="performance-chart" title="Absolute error by prediction source, IVC cell, and PC cell" height="670"></iframe>
+          </div>
+          <details id="trained-performance" class="performance-details" hidden>
+            <summary>Test metrics from Train and test</summary>
+            <p id="performance-summary" class="help"></p>
+            <div id="performance-tables"></div>
+            <p id="performance-baseline" class="help"></p>
+          </details>
         </section>
         <section class="panel map-panel" aria-labelledby="results-heading">
           <div class="panel-heading">

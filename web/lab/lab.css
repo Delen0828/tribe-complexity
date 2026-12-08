@@ -69,6 +69,11 @@ aside .help { margin-top: .6rem; }
 .split-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .65rem; }
 #test-percent { color: var(--muted); font-size: .875rem; }
 #performance-tables { display: grid; gap: 1rem; margin: 1rem 0; }
+#saved-performance > .help { margin: .35rem 0 .55rem; }
+#performance-chart { display: block; width: 100%; border: 0; }
+#explore-performance { margin: 0; }
+#trained-performance { margin-top: .8rem; }
+#trained-performance > .help { margin: .4rem .7rem .65rem; }
 .performance-details { min-width: 0; border: 1px solid var(--line); border-radius: .45rem; }
 .performance-details summary { padding: .6rem .7rem; color: var(--accent); cursor: pointer; font-size: .875rem; font-weight: 650; }
 .performance-details .table-scroll { padding: 0 .65rem .6rem; }

@@ -122,7 +122,16 @@ button.field-filter::before {
 .plot-scroll { overflow-x: auto; }
 .plot { min-width: 0; margin-top: .8rem; }
 .chart-mount.vega-embed { display: block; width: 100%; }
+.chart-mount canvas { display: block; margin-inline: auto; }
 #chart-note:not(:empty) { margin-top: .4rem; }
+#prediction-table > summary { color: var(--accent); font-weight: 700; cursor: pointer; }
+#prediction-table > .panel-heading { margin-top: .55rem; align-items: baseline; }
+.performance-view { background: white; }
+.performance-view .comparison, .performance-view .explorer { min-height: 0; }
+.performance-view :is(.comparison-header, .data-pane, .encoding-pane, #prediction-table, #chart-heading, #reset-view) { display: none; }
+.performance-view .explorer { display: block; }
+.performance-view .results { padding: 0; }
+.performance-view .results > .panel { padding: 0; border: 0; box-shadow: none; }
 .comparison-table { margin-top: .7rem; }
 .comparison-table thead th { text-wrap: balance; vertical-align: bottom; padding: .38rem .4rem; font-size: .81rem; }
 .comparison-table thead button {

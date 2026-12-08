@@ -26,6 +26,47 @@ function encode({field, op}, fields, channel, countTitle) {
 const discrete = encoding => encoding && encoding.type !== 'quantitative';
 const rawNumber = encoding => encoding?.type === 'quantitative' && !encoding.aggregate && !encoding.bin;
 
+function violinLayers({x, y, color, size, shape, tooltip}, facet, rows) {
+  const groups = [...new Set(rows.map(row => row[x.field]))];
+  groups.sort((a, b) => x.sort ? x.sort.indexOf(a) - x.sort.indexOf(b) : String(a).localeCompare(String(b), undefined, {numeric: true}));
+  const index = `indexof(${JSON.stringify(groups)}, datum[${JSON.stringify(x.field)}]) + 0.5`;
+  const keys = [...new Set([x.field, ...Object.values(facet).map(channel => channel.field)])];
+  const positions = groups.map((_, group) => group + .5);
+  const horizontal = {
+    type: 'quantitative', title: x.title,
+    scale: {domain: [0, groups.length], nice: false},
+    axis: {values: positions, labelExpr: `${JSON.stringify(groups)}[floor(datum.value)]`, labelAngle: 0, grid: false}
+  };
+  const [min, max] = rows.reduce(([lo, hi], row) => [Math.min(lo, row[y.field]), Math.max(hi, row[y.field])], [Infinity, -Infinity]);
+  const extent = [min < 0 ? min : 0, max > min ? max : max + 1];
+  const vertical = {...y, scale: {domain: extent, nice: true}, axis: {tickCount: 5}};
+  const fill = color?.field === x.field ? {...color, legend: null} : {value: '#087d75'};
+  const density = {
+    transform: [
+      {density: y.field, groupby: keys, extent, steps: 56, as: ['__value', '__density']},
+      {joinaggregate: [{op: 'max', field: '__density', as: '__peak'}], groupby: keys},
+      {calculate: `${index} - 0.38 * datum.__density / max(datum.__peak, 1e-12)`, as: '__left'},
+      {calculate: `${index} + 0.38 * datum.__density / max(datum.__peak, 1e-12)`, as: '__right'}
+    ],
+    mark: {type: 'area', orient: 'horizontal', opacity: .31, clip: true},
+    encoding: {
+      x: {...horizontal, field: '__left'}, x2: {field: '__right'},
+      y: {...vertical, field: '__value'}, detail: {field: x.field, type: 'nominal'}, color: fill
+    }
+  };
+  const jitter = '(abs(sin(toNumber(split(datum.image_id, ".")[0]) * 127.1 + 1) * 43758.5453) % 1 - 0.5) * 0.44';
+  const points = {
+    transform: [{calculate: `${index} + ${jitter}`, as: '__point'}],
+    mark: {type: 'point', filled: true, size: 11, opacity: .38, clip: true},
+    encoding: {
+      x: {...horizontal, field: '__point'}, y: vertical, tooltip,
+      color: color?.field !== x.field && color ? color : fill,
+      ...(size ? {size} : {}), ...(shape ? {shape} : {})
+    }
+  };
+  return [density, points];
+}
+
 export function buildChart(shelves, requestedMark, fields, rows, layout, availableWidth) {
   const countTitle = layout === 'paired' ? 'Image count' : 'Prediction count';
   const asCount = {aggregate: 'count', type: 'quantitative', title: countTitle};
@@ -37,7 +78,8 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
   }
   const faceted = Object.keys(facet).length > 0;
   const positions = ['x', 'y'].filter(axis => encoding[axis]);
-  const automatic = requestedMark === 'auto';
+  const violin = requestedMark === 'violin' && discrete(encoding.x) && rawNumber(encoding.y);
+  const automatic = requestedMark === 'auto' || (requestedMark === 'violin' && !violin);
   const individualMarks = encoding.text || encoding.size || encoding.shape || encoding.detail;
   let mark = requestedMark;
 
@@ -110,7 +152,7 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
   const unit = {name: 'marks', mark: markStyle, encoding};
   if (brush) unit.params = [{name: 'brush', select: {type: 'interval', encodings: ['x', 'y']}}];
 
-  let view = unit;
+  let view = violin ? {layer: violinLayers(encoding, facet, rows)} : unit;
   if (equalLine) {
     const extent = rows.reduce(([lo, hi], row) => [
       Math.min(lo, row[x.field], row[y.field]), Math.max(hi, row[x.field], row[y.field])
@@ -135,12 +177,12 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
     const columns = facet.column ? new Set(rows.map(row => row[facet.column.field])).size : 1;
     const spacing = 10;
     const plotWidth = Math.floor((availableWidth - 125 - spacing * (columns - 1)) / columns);
-    sizing = {facet, spacing, spec: {width: Math.max(110, Math.min(210, plotWidth)), height: 155, ...view}};
+    sizing = {facet, spacing, spec: {width: Math.max(110, Math.min(violin ? 245 : 210, plotWidth)), height: 155, ...view}};
   } else {
     sizing = {width: 'container', height: 365, autosize: {type: 'fit', contains: 'padding', resize: true}, ...view};
   }
   return {
-    brush, equalLine,
+    brush, equalLine, violin,
     spec: {
       $schema: 'https://vega.github.io/schema/vega-lite/v6.json',
       data: {values: rows},

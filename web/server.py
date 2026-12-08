@@ -19,14 +19,16 @@ from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 from web.analysis import aggregate_xy
 from web.evaluation import cuda_backend, evaluate
 from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
-from web.massvis import CATEGORIES, CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, fit_manifest, load_cached, massvis_outputs
+from web.massvis import (CATEGORIES, CACHE_FOLDERS, MASSVIS_PATH, ORIGINAL_IMAGE_PATH, RECOVERED,
+                         explorer_annotations, fit_manifest, load_cached, massvis_outputs)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS_MIME = 'application/x-ndjson'
 COMPARISON_PATH = 'VSS-study/outputs/source-comparison/predictions.csv'
 PUBLIC_ASSETS = re.compile(
-    r'web/lab/(?:index\.html|lab\.(?:css|js)|(?:interpretability|prediction-comparison)\.(?:html|css|js)'
+    r'web/lab/(?:index\.html|lab\.(?:css|js)|(?:interpretability|massvis-explorer|prediction-comparison)\.(?:html|css|js)'
     r'|prediction-comparison-chart\.js)'
+    rf'|(?:asset/)?{ORIGINAL_IMAGE_PATH}'
     rf'|(?:asset/)?{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
     rf'|(?:asset/)?{MASSVIS_PATH}/{RECOVERED}/\d+\.png'
     rf'|{MASSVIS_PATH}/complexity_comparison/ridge_interpretability/(?:(?:pad|fit)/)?(?:report\.json|'
@@ -235,7 +237,8 @@ class Handler(SimpleHTTPRequestHandler):
     def send_head(self):
         url = urlsplit(self.path)
         path = unquote(url.path)
-        aliases = {'/': '/lab/', '/lab': '/lab/', '/visualizer': '/lab/', '/visualizer/': '/lab/'}
+        aliases = {'/': '/lab/', '/lab': '/lab/', '/visualizer': '/lab/', '/visualizer/': '/lab/',
+                   '/data.html': '/lab/massvis-explorer.html', '/web/data.html': '/lab/massvis-explorer.html'}
         target = aliases.get(path)
         if target:
             self.send_response(302)
@@ -311,6 +314,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if url.path == '/api/reports':
                 self.reply(self.visualizer.catalog())
+            elif url.path == '/api/lab/massvis-explorer':
+                self.reply(explorer_annotations(self.visualizer.root))
             elif url.path == '/api/lab/prediction-comparison':
                 self.reply(self.visualizer.prediction_comparison())
             elif url.path == '/api/report':

@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 
 import numpy as np
 
@@ -21,6 +22,8 @@ IVC_FIT_PATH = 'asset/data/massvis/annotations/output/ivc_fit.csv'
 CACHE_FOLDERS = ('massvis_all', 'complexity_comparison/completed', 'massvis_sample',
                  'gpu_smoke', 'complexity_comparison/recovered_run')
 RECOVERED = 'complexity_comparison/recovered'
+ANNOTATIONS_PATH = 'data/massvis/annotations/output/labels.json'
+ORIGINAL_IMAGE_PATH = r'data/(?:government|news|science|vis[123])/[^/]+\.png'
 LABELS = {'complexity': 'Perceived complexity',
  'charts': 'Number of charts',
  'colors': 'Number of distinct colors',
@@ -87,7 +90,7 @@ def describe(rows, population, ivc_scores=None):
     return rows, definitions
 
 
-def read_ivc_scores(path, population):
+def read_ivc_scores(path, population, *, require_complete=True):
     expected = {row['index']: row['sha256'] for row in population}
     scores = {}
     with path.open(newline='', encoding='utf-8') as handle:
@@ -99,13 +102,53 @@ def read_ivc_scores(path, population):
             if index in scores or not math.isfinite(score):
                 raise ValueError(f'Invalid IVC score for MASSVIS image {index}')
             scores[index] = score
-    # Rank against the full selection so groups are stable as predictions arrive.
-    return scores if scores.keys() == expected.keys() else None
+    # Analysis ranks against the full selection so groups are stable as predictions arrive.
+    return scores if not require_complete or scores.keys() == expected.keys() else None
 
 
 def massvis_outputs(root):
     return next((root / path for path in MASSVIS_PATHS
                  if (root / path / SELECTION_PATH).is_file()), None)
+
+
+def explorer_annotations(root):
+    labels = root / 'asset' / ANNOTATIONS_PATH
+    if not labels.is_file():
+        labels = root / ANNOTATIONS_PATH
+    if not labels.is_file():
+        raise FileNotFoundError('MASSVIS annotations are unavailable. Extract the asset bundle described in README.md.')
+
+    cached = {}
+    folders = (*(f'{name}/inputs' for name in CACHE_FOLDERS), RECOVERED)
+    for location in MASSVIS_PATHS:
+        outputs = root / location
+        for folder in folders:
+            for image in (outputs / folder).glob('*.png'):
+                if image.stem.isdecimal() and image.is_file() and image.resolve() == image:
+                    cached.setdefault(int(image.stem), (image, folder == RECOVERED))
+
+    with labels.open(encoding='utf-8') as file:
+        rows = json.load(file)
+    ivc_scores = {}
+    ivc_path = root / IVC_PATH
+    outputs = massvis_outputs(root)
+    if ivc_path.is_file() and outputs is not None:
+        population = read_json(outputs / SELECTION_PATH)['rows']
+        ivc_scores = read_ivc_scores(ivc_path, population, require_complete=False)
+    for row in rows:
+        row['ivc_score'] = ivc_scores.get(row['index'])
+        original = row['image_path']
+        image, recovered = cached.get(row['index'], (None, False))
+        if original and re.fullmatch(ORIGINAL_IMAGE_PATH, original):
+            for base in (root, root / 'asset'):
+                candidate = base / original
+                if candidate.is_file() and candidate.resolve() == candidate:
+                    image, recovered = candidate, False
+                    break
+        row['image_path'] = image.relative_to(root).as_posix() if image else None
+        if recovered:
+            row['image_match'] = 'recovered'
+    return rows
 
 
 def fit_manifest(root):

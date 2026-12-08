@@ -1,4 +1,4 @@
-import {buildChart} from './prediction-comparison-chart.js';
+import {buildChart, supportsSlope} from './prediction-comparison-chart.js';
 
 const el = id => document.getElementById(id);
 const cellLevels = ['Low', 'Middle', 'High'];
@@ -342,8 +342,24 @@ function applyFilters() {
   renderChart();
 }
 
+function completePairs(rows) {
+  if (shelves.column?.field === 'source' || shelves.row?.field === 'source') return [];
+  const counts = new Map();
+  for (const {image_id} of rows) counts.set(image_id, (counts.get(image_id) || 0) + 1);
+  return rows.filter(row => counts.get(row.image_id) === 2);
+}
+
 async function renderChart() {
   const host = el('chart');
+  chartWidth = host.clientWidth;
+  const viewPicker = el('comparison-views');
+  const slopeAvailable = supportsSlope(shelves, fields);
+  const showPairs = mark === 'slope' && slopeAvailable;
+  const chartRows = showPairs ? completePairs(data) : data;
+  viewPicker.hidden = !slopeAvailable;
+  for (const choice of viewPicker.querySelectorAll('button')) {
+    choice.setAttribute('aria-pressed', String(choice.dataset.mark === mark));
+  }
   if (chart) chart.finalize();
   chart = undefined;
   chartBrush = {};
@@ -351,11 +367,13 @@ async function renderChart() {
   if (!performanceOnly) renderTable();
 
   const count = `${thousands.format(cohort.length)} of ${thousands.format(images.length)} images`;
-  el('chart-count').textContent = layout === 'paired' ? count : `${count} · ${thousands.format(data.length)} predictions`;
+  const countLabel = layout === 'paired' ? count : `${count} · ${thousands.format(data.length)} predictions`;
+  el('chart-count').textContent = showPairs ? `${thousands.format(chartRows.length / 2)} paired images` : countLabel;
   el('chart-note').textContent = '';
 
-  if (!Object.keys(shelves).length || !data.length || !window.vegaEmbed) {
+  if (!Object.keys(shelves).length || !chartRows.length || !window.vegaEmbed) {
     if (!data.length) host.textContent = 'No images match the current filters.';
+    else if (!chartRows.length) host.textContent = 'No images have both predictions in the same panel.';
     else if (!Object.keys(shelves).length) host.textContent = 'Add a field to start the view.';
     else host.textContent = 'The chart libraries could not load. The prediction table is still available.';
     return;
@@ -364,8 +382,7 @@ async function renderChart() {
   mount.className = 'chart-mount';
   host.replaceChildren(mount);
   try {
-    chartWidth = host.clientWidth;
-    const {spec, brush, equalLine, violin} = buildChart(shelves, mark, fields, data, layout, chartWidth);
+    const {spec, brush, equalLine, violin, slope} = buildChart(shelves, mark, fields, chartRows, layout, chartWidth);
     const result = await window.vegaEmbed(mount, spec, {actions: false, renderer: 'canvas'});
     if (mount.parentNode !== host) {
       result.finalize();
@@ -380,6 +397,8 @@ async function renderChart() {
     const notes = [];
     if (violin) notes.push('Each violin is scaled to its peak density. Dots are individual predictions, jittered horizontally.');
     else if (mark === 'violin') notes.push('A violin uses a categorical X field and a raw numeric Y field.');
+    if (slope) notes.push('Each line connects the two predictions for one image. Hover over a dot to highlight the pair. Only complete pairs are shown.');
+    else if (mark === 'slope') notes.push('A slope chart uses Prediction source on X and a raw numeric field on Y.');
     if (brush) notes.push('Drag across the chart to inspect selected images in the table.');
     if (equalLine) notes.push('The dashed line marks equal values.');
     if (Object.values(shelves).some(({field}) => field === 'prediction_gap' || field === 'error_gap')) {
@@ -472,11 +491,16 @@ function setup() {
     setDefaultShelves();
     applyFilters();
   });
-  el('mark').addEventListener('change', () => {
-    mark = el('mark').value;
+  const setMark = next => {
+    if (mark === next) return;
+    mark = next;
     updateShelves();
     renderChart();
-  });
+  };
+  el('mark').addEventListener('change', () => setMark(el('mark').value));
+  for (const choice of el('comparison-views').querySelectorAll('button')) {
+    choice.addEventListener('click', () => setMark(choice.dataset.mark));
+  }
   el('clear-encoding').addEventListener('click', () => {
     shelves = {};
     mark = 'auto';

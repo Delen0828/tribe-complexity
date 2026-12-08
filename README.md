@@ -19,6 +19,8 @@ The lab finds MASSVIS in `run/tribe/outputs/` or in the downloaded archive's `as
 
 The lab builds a local cache of verified stimulus-onset responses in `run/tribe/cache/visualizer/`. It uses about 454 MiB per complete MASSVIS mode. The lab reuses it across server restarts and rebuilds it when the response files change.
 
+Open **MASSVIS explorer** in the Dataset panel to browse all 5,800 visualizations in a separate browser tab. Look up a study index or select a histogram bar to inspect an image, its perceived-complexity ratings, and its published annotations.
+
 ## IVC complexity
 
 Select **IVC complexity** on either axis. The lab uses the Pad scores in Pad mode and the Fit scores in Fit mode. It ranks the full MASSVIS selection for the selected mode and groups it into Low, Mid and High thirds. With IVC on the X axis, **Numeric value** uses the continuous score for that mode.

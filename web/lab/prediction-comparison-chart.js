@@ -26,6 +26,39 @@ function encode({field, op}, fields, channel, countTitle) {
 const discrete = encoding => encoding && encoding.type !== 'quantitative';
 const rawNumber = encoding => encoding?.type === 'quantitative' && !encoding.aggregate && !encoding.bin;
 
+export function supportsSlope(shelves, fields) {
+  const {x, y} = shelves;
+  return x?.field === 'source' && y && y.field !== 'count' && fields[y.field][1] === 'quantitative' && !y.op;
+}
+
+function slopeLayers({x, y, color, size, shape, tooltip}) {
+  const horizontal = {...x, scale: {domain: x.sort, padding: .32}};
+  const vertical = {...y, axis: {tickCount: 5}};
+  const opacity = (base, active) => ({condition: {param: 'highlight_pair', empty: false, value: active}, value: base});
+  const pairedFields = y.field === 'absolute_error' ? [
+    {field: 'tribe_absolute_error', title: 'TRIBE v2 absolute error', type: 'quantitative', format: '.2~f'},
+    {field: 'metadata_absolute_error', title: 'Metadata absolute error', type: 'quantitative', format: '.2~f'}
+  ] : [];
+  return [
+    {
+      mark: {type: 'line', color: '#42546a', strokeWidth: .65, clip: true},
+      encoding: {
+        x: horizontal, y: vertical, detail: {field: 'image_id', type: 'nominal'}, opacity: opacity(.055, .9)
+      }
+    },
+    {
+      name: 'slope_points',
+      params: [{name: 'highlight_pair', select: {type: 'point', fields: ['image_id'], on: 'pointerover', clear: 'pointerout', toggle: false}}],
+      mark: {type: 'point', filled: true, size: 12, clip: true},
+      encoding: {
+        x: horizontal, y: vertical, color: color?.field === 'source' ? {...color, legend: null} : color,
+        opacity: opacity(.13, 1), tooltip: [...tooltip, ...pairedFields],
+        ...(size ? {size} : {}), ...(shape ? {shape} : {})
+      }
+    }
+  ];
+}
+
 function violinLayers({x, y, color, size, shape, tooltip}, facet, rows) {
   const groups = [...new Set(rows.map(row => row[x.field]))];
   groups.sort((a, b) => x.sort ? x.sort.indexOf(a) - x.sort.indexOf(b) : String(a).localeCompare(String(b), undefined, {numeric: true}));
@@ -79,7 +112,8 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
   const faceted = Object.keys(facet).length > 0;
   const positions = ['x', 'y'].filter(axis => encoding[axis]);
   const violin = requestedMark === 'violin' && discrete(encoding.x) && rawNumber(encoding.y);
-  const automatic = requestedMark === 'auto' || (requestedMark === 'violin' && !violin);
+  const slope = requestedMark === 'slope' && supportsSlope(shelves, fields);
+  const automatic = requestedMark === 'auto' || (requestedMark === 'violin' && !violin) || (requestedMark === 'slope' && !slope);
   const individualMarks = encoding.text || encoding.size || encoding.shape || encoding.detail;
   let mark = requestedMark;
 
@@ -152,7 +186,9 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
   const unit = {name: 'marks', mark: markStyle, encoding};
   if (brush) unit.params = [{name: 'brush', select: {type: 'interval', encodings: ['x', 'y']}}];
 
-  let view = violin ? {layer: violinLayers(encoding, facet, rows)} : unit;
+  let view = unit;
+  if (violin) view = {layer: violinLayers(encoding, facet, rows)};
+  if (slope) view = {layer: slopeLayers(encoding)};
   if (equalLine) {
     const extent = rows.reduce(([lo, hi], row) => [
       Math.min(lo, row[x.field], row[y.field]), Math.max(hi, row[x.field], row[y.field])
@@ -177,12 +213,12 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
     const columns = facet.column ? new Set(rows.map(row => row[facet.column.field])).size : 1;
     const spacing = 10;
     const plotWidth = Math.floor((availableWidth - 125 - spacing * (columns - 1)) / columns);
-    sizing = {facet, spacing, spec: {width: Math.max(110, Math.min(violin ? 245 : 210, plotWidth)), height: 155, ...view}};
+    sizing = {facet, spacing, spec: {width: Math.max(110, Math.min(violin || slope ? 245 : 210, plotWidth)), height: 155, ...view}};
   } else {
     sizing = {width: 'container', height: 365, autosize: {type: 'fit', contains: 'padding', resize: true}, ...view};
   }
   return {
-    brush, equalLine, violin,
+    brush, equalLine, violin, slope,
     spec: {
       $schema: 'https://vega.github.io/schema/vega-lite/v6.json',
       data: {values: rows},

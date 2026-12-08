@@ -124,6 +124,9 @@ button.field-filter::before {
 .chart-mount.vega-embed { display: block; width: 100%; }
 .chart-mount canvas { display: block; margin-inline: auto; }
 #chart-note:not(:empty) { margin-top: .4rem; }
+.chart-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.chart-views { margin: 0; }
+.chart-views button { white-space: nowrap; }
 #prediction-table > summary { color: var(--accent); font-weight: 700; cursor: pointer; }
 #prediction-table > .panel-heading { margin-top: .55rem; align-items: baseline; }
 .performance-view { background: white; }

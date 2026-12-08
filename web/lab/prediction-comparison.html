@@ -41,6 +41,7 @@
           <select id="mark">
             <option value="auto">Auto</option>
             <option value="violin">Violin</option>
+            <option value="slope">Slope chart</option>
             <option value="point">Point</option>
             <option value="bar">Bar</option>
             <option value="line">Line</option>
@@ -68,7 +69,13 @@
               <h2 id="chart-heading">Specified view</h2>
               <p class="help" id="chart-count" role="status"></p>
             </div>
-            <button id="reset-view" class="secondary" type="button">Reset view</button>
+            <div class="chart-actions">
+              <div class="source-toggle chart-views" id="comparison-views" role="group" aria-label="Comparison view" hidden>
+                <button type="button" data-mark="violin" aria-pressed="true">Violin</button>
+                <button type="button" data-mark="slope" aria-pressed="false">Slope chart</button>
+              </div>
+              <button id="reset-view" class="secondary" type="button">Reset view</button>
+            </div>
           </div>
           <div class="plot-scroll"><div class="plot" id="chart"></div></div>
           <p id="chart-note" class="help"></p>

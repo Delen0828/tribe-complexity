@@ -3,6 +3,7 @@ import argparse
 import errno
 from collections import OrderedDict
 from functools import partial
+import gzip
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -15,9 +16,9 @@ import webbrowser
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 from web.analysis import aggregate_xy
-from web.evaluation import evaluate
+from web.evaluation import cuda_backend, evaluate
 from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
-from web.massvis import CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, load_cached, massvis_outputs
+from web.massvis import CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, fit_manifest, load_cached, massvis_outputs
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS_MIME = 'application/x-ndjson'
@@ -25,8 +26,9 @@ PUBLIC_ASSETS = re.compile(
     r'web/lab/(?:index\.html|lab\.(?:css|js)|interpretability\.(?:html|css|js))'
     rf'|(?:asset/)?{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
     rf'|(?:asset/)?{MASSVIS_PATH}/{RECOVERED}/\d+\.png'
-    rf'|{MASSVIS_PATH}/complexity_comparison/ridge_interpretability/(?:report\.json|'
-    r'[0-9a-f]{64}/(?:ablation|permutation|haufe-[0-2])-(?:both-ventral|(?:left|right)-(?:lateral|medial))\.png)'
+    rf'|{MASSVIS_PATH}/complexity_comparison/ridge_interpretability/(?:(?:pad|fit)/)?(?:report\.json|'
+    r'[0-9a-f]{64}/(?:ablation|permutation|region_only|haufe-[0-2])-'
+    r'(?:both-ventral|(?:left|right)-(?:lateral|medial))\.png)'
 )
 
 
@@ -35,7 +37,9 @@ class Visualizer:
         self.root = Path(root).resolve()
         self.public = public
         self.uploads = Uploads(self.root, device=device, cpu_threads=cpu_threads)
-        self.massvis_snapshot = None
+        self.device = device
+        self.massvis_snapshots = {}
+        self.massvis_locks = {mode: threading.Lock() for mode in ('pad', 'fit')}
         self.cpu_threads = cpu_threads
         self.grids = OrderedDict()
         self.lock = threading.RLock()
@@ -43,38 +47,55 @@ class Visualizer:
         self.training_lock = threading.Lock()
 
     def catalog(self):
-        return [dict(id='massvis', label='MASSVIS', available=massvis_outputs(self.root) is not None)]
+        available = massvis_outputs(self.root) is not None
+        return [dict(id='massvis', label='MASSVIS (TRIBE pad)', available=available),
+                dict(id='massvis_fit', label='MASSVIS (TRIBE fit)',
+                     available=available and fit_manifest(self.root) is not None)]
 
-    def load(self, dataset, progress=None):
-        if dataset in ('massvis', 'massvis_all'):
-            with self.lock:
-                self.massvis_snapshot = load_cached(self.root, self.massvis_snapshot, progress)
-                return self.massvis_snapshot
+    def load(self, dataset, progress=None, *, revision=None):
+        if dataset in ('massvis', 'massvis_all', 'massvis_fit'):
+            mode = 'fit' if dataset == 'massvis_fit' else 'pad'
+            snapshot = self.massvis_snapshots.get(mode)
+            if snapshot is not None and snapshot[0]['revision'] == revision:
+                return snapshot
+            with self.massvis_locks[mode]:
+                snapshot = self.massvis_snapshots.get(mode)
+                if snapshot is not None and snapshot[0]['revision'] == revision:
+                    return snapshot
+                snapshot = load_cached(self.root, snapshot, progress, resize_mode=mode)
+                self.massvis_snapshots[mode] = snapshot
+                return snapshot
         if re.fullmatch(UPLOAD_ID, dataset):
             return self.uploads.load(dataset, progress)
         raise FileNotFoundError('Predictions unavailable')
 
-    def report(self, dataset, progress=None):
+    def report(self, dataset, progress=None, *, revision=None):
         metadata, _ = self.load(dataset, progress)
+        if revision is not None and metadata['revision'] == revision:
+            return None
         return {key: value for key, value in metadata.items() if key != 'source_hashes'}
 
     def train_and_test(self, config, progress=None):
         required = {'dataset', 'target', 'mode', 'models', 'train_percent'}
         if (not isinstance(config, dict) or not required <= config.keys()
-                or config.keys() - required - {'selected_group'}
+                or config.keys() - required - {'selected_group', 'revision'}
                 or not isinstance(config['dataset'], str)):
             raise ValueError('Invalid model settings.')
         if not self.training_lock.acquire(blocking=False):
             raise UploadError('A model is training. Try again when it finishes.', 409)
         try:
             dataset = config['dataset']
-            return evaluate(*self.load(dataset, progress), threads=self.cpu_threads, progress=progress,
-                            **{key: value for key, value in config.items() if key != 'dataset'})
+            revision = config.get('revision')
+            metadata, maps = self.load(dataset, progress, revision=revision)
+            if revision is not None and revision != metadata['revision']:
+                raise ValueError('Predictions changed. Reopen the dataset before training.')
+            return evaluate(metadata, maps, threads=self.cpu_threads, progress=progress, device=self.device,
+                            **{key: value for key, value in config.items() if key not in ('dataset', 'revision')})
         finally:
             self.training_lock.release()
 
-    def analysis(self, dataset, x, y, statistic):
-        metadata, maps = self.load(dataset)
+    def analysis(self, dataset, x, y, statistic, *, revision=None):
+        metadata, maps = self.load(dataset, revision=revision)
         key = hashlib.sha256(json.dumps(['v2', metadata['revision'], dataset, x, y, statistic]).encode()).hexdigest()
         with self.lock:
             if key not in self.grids:
@@ -96,7 +117,8 @@ class Visualizer:
             return cache.read_bytes()
         if grid_id not in self.grids and source:
             refreshed = self.analysis(source.get('dataset', 'massvis'),
-                                      source.get('x_axis', ''), source.get('y_axis', ''), source.get('statistic', 'mean'))
+                                      source.get('x_axis', ''), source.get('y_axis', ''),
+                                      source.get('statistic', 'mean'), revision=source.get('revision'))
             if refreshed['id'] != grid_id:
                 raise ValueError('Predictions changed; refresh the grid')
         with self.lock:
@@ -146,10 +168,19 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(visualizer.root), **kwargs)
 
     def reply(self, value, status=200, mime='application/json'):
-        body = value if isinstance(value, bytes) else json.dumps(value, allow_nan=False).encode()
+        body = value if isinstance(value, bytes) else json.dumps(value, allow_nan=False, separators=(',', ':')).encode()
+        compressible = mime == 'application/json' and len(body) >= 32_768
+        encodings = self.headers.get('Accept-Encoding', '').lower().split(',')
+        compress = compressible and any(encoding.strip() == 'gzip' for encoding in encodings)
+        if compress:
+            body = gzip.compress(body, compresslevel=1, mtime=0)
         self.send_response(status)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(body)))
+        if compressible:
+            self.send_header('Vary', 'Accept-Encoding')
+        if compress:
+            self.send_header('Content-Encoding', 'gzip')
         self.send_header('Cache-Control', 'private, max-age=86400' if mime == 'image/png' else 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.end_headers()
@@ -260,10 +291,12 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == '/api/reports':
                 self.reply(self.visualizer.catalog())
             elif url.path == '/api/report':
-                self.reply_operation(partial(self.visualizer.report, query.get('dataset', 'massvis')))
+                self.reply_operation(partial(self.visualizer.report, query.get('dataset', 'massvis'),
+                                             revision=query.get('revision')))
             elif url.path == '/api/analysis':
                 self.reply(self.visualizer.analysis(query.get('dataset', 'massvis'),
-                                                    query.get('x', ''), query.get('y', ''), query.get('statistic', 'mean')))
+                                                    query.get('x', ''), query.get('y', ''), query.get('statistic', 'mean'),
+                                                    revision=query.get('revision')))
             elif url.path == '/api/map':
                 self.reply(self.visualizer.render(query.get('id', ''), query.get('x', ''), query.get('y', ''),
                                                   query.get('views', 'inferior'), source=query), mime='image/png')
@@ -290,8 +323,8 @@ def main():
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--public', action='store_true', help='Serve only lab assets and published results')
     parser.add_argument('--open', action='store_true', dest='open_browser', help='Open the frontend in your browser')
-    parser.add_argument('--device', default='auto', help='Upload inference device (auto, cpu, cuda, or cuda:N)')
-    parser.add_argument('--cpu-threads', type=int, default=2, help='PyTorch CPU threads for inference')
+    parser.add_argument('--device', default='auto', help='Inference and prediction device (auto, cpu, cuda, or cuda:N)')
+    parser.add_argument('--cpu-threads', type=int, default=2, help='CPU threads for inference and prediction')
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error('--port must be between 0 and 65535 (0 selects a free port)')
@@ -308,6 +341,8 @@ def main():
     url = f'http://{host}:{server.server_port}/lab/'
     print(f'Lab: {url}', flush=True)
     print(f'API: http://{host}:{server.server_port}/api/reports\nPress Ctrl+C to stop.', flush=True)
+    if args.device != 'cpu':
+        threading.Thread(target=cuda_backend, args=(args.device,), daemon=True).start()
     if args.open_browser:
         # Browser launch must not block the HTTP loop (e.g. a terminal browser).
         threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()

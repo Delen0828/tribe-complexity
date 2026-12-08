@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1] / 'run/tribe'
 os.environ.setdefault('MPLCONFIGDIR', str(ROOT / 'cache/matplotlib'))
 
 
-def brain(fig, cell, fs, values, hemi, view, limit, positive=False):
+def brain(fig, cell, fs, values, hemi, view, limit, positive=False, *, color_range=None):
     from nilearn import plotting
     from nilearn.surface import PolyMesh, load_surf_data
     ax = fig.add_subplot(cell, projection='3d')
@@ -21,11 +21,16 @@ def brain(fig, cell, fs, values, hemi, view, limit, positive=False):
         mesh = fs[f'infl_{hemi}']
         half = values[:10242] if hemi == 'left' else values[10242:]
         background = fs[f'sulc_{hemi}']
+    if color_range is None:
+        vmin, vmax = (0 if positive else -limit), limit
+        cmap = 'hot' if positive else 'RdBu_r'
+    else:
+        vmin, vmax = color_range
+        cmap = 'viridis'
     plotting.plot_surf_stat_map(
         mesh, half, hemi=hemi, view=view,
-        bg_map=background, cmap='hot' if positive else 'RdBu_r',
-        vmin=0 if positive else -limit, vmax=limit,
-        symmetric_cbar=not positive, colorbar=False, axes=ax, figure=fig,
+        bg_map=background, cmap=cmap, vmin=vmin, vmax=vmax,
+        symmetric_cbar=color_range is None and not positive, colorbar=False, axes=ax, figure=fig,
         threshold=1e-12 if positive else None,
     )
     if hemi == 'both' and view == 'ventral':

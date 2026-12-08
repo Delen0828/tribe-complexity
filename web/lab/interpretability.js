@@ -4,9 +4,10 @@ const directory = '/run/tribe/outputs/complexity_comparison/ridge_interpretabili
 const descriptions = {
   ablation: 'Each region is removed across all three time points and Ridge is tuned and fitted again. A positive ΔR² means the region adds predictive value given the remaining signals. Gray marks unlabeled cortex.',
   permutation: 'Within each held-out fold, charts exchange all signals in one region together. Positive ΔR² means the fitted model depends on that region. Scores average 30 shuffles, which disrupt correlations between regions. Gray marks unlabeled cortex.',
-  haufe: 'Warm colors mark simulated signals that rise with predicted complexity. Cool colors mark signals that fall. Each vertex shows its training-fold covariance with the prediction divided by prediction variance, averaged by training-fold size. All three time points share one scale.'
+  haufe: 'Warm colors mark simulated signals that rise with predicted complexity. Cool colors mark signals that fall. Each vertex shows its training-fold covariance with the prediction divided by prediction variance, averaged by training-fold size. All three time points share one scale.',
+  region_only: 'Each region gets its own Ridge model using only its vertices at all three time points. Higher held-out R² means better predictions of perceived complexity. A negative score means higher squared error than using the overall mean. The color scale spans the scores for the selected simulation. Gray marks unlabeled cortex.'
 };
-let report;
+let report, reportRequest, mapDirectory;
 function showTable(metric) {
   const rows = [...report.regions];
   const sort = byId('sort').value;
@@ -26,6 +27,8 @@ function update() {
   const metric = byId('metric').value;
   const view = byId('view').value;
   const haufe = metric === 'haufe';
+  const regionOnly = metric === 'region_only';
+  const score = regionOnly ? 'R²' : 'ΔR²';
   byId('description').textContent = descriptions[metric];
   byId('time-control').hidden = !haufe;
   byId('region-section').hidden = haufe;
@@ -37,30 +40,74 @@ function update() {
     const img = document.createElement('img');
     img.alt = byId('metric').selectedOptions[0].text + ', ' + panel.replace('-', ' ') +
       (haufe ? ', time point ' + byId('time').value : '');
-    img.src = directory + report.run + '/' + key + '-' + panel + '.png';
+    img.src = `${mapDirectory}${report.run}/${key}-${panel}.png`;
     return img;
   }));
-  const limit = report.limits[metric].toPrecision(4);
-  byId('low').textContent = '−' + limit;
-  byId('high').textContent = '+' + limit;
-  byId('units').textContent = haufe ? 'Simulated response / predicted complexity point' : 'Held-out ΔR²';
+  if (regionOnly) {
+    const [low, high] = report.region_range;
+    byId('low').textContent = low.toPrecision(4);
+    byId('middle').textContent = ((low + high) / 2).toPrecision(4);
+    byId('high').textContent = high.toPrecision(4);
+  } else {
+    const limit = report.limits[metric].toPrecision(4);
+    byId('low').textContent = '−' + limit;
+    byId('middle').textContent = '0';
+    byId('high').textContent = '+' + limit;
+  }
+  byId('color-scale').classList.toggle('region-scale', regionOnly);
+  byId('units').textContent = haufe ? 'Simulated response / predicted complexity point' : `Held-out ${score}`;
+  byId('score-heading').textContent = score;
   if (!haufe) showTable(metric);
 }
 async function load() {
-  const response = await fetch(directory + 'report.json', {cache: 'no-store'});
-  if (!response.ok) throw Error('report');
-  report = await response.json();
-  byId('summary').textContent = 'Full-model OOF R² ' + report.r2.toFixed(4) + ' · ' +
-    report.images.toLocaleString() + ' charts · ' + report.groups.toLocaleString() + ' source groups';
-  for (const id of ['metric', 'view', 'time']) byId(id).addEventListener('change', update);
-  byId('sort').addEventListener('change', () => showTable(byId('metric').value));
-  update();
-  byId('results').hidden = false;
-  byId('status').hidden = true;
+  reportRequest?.abort();
+  const controller = new AbortController();
+  reportRequest = controller;
+  const picker = byId('mode');
+  const mode = picker.value;
+  const label = picker.selectedOptions[0].text;
+  const url = new URL(location.href);
+  url.searchParams.set('mode', mode);
+  history.replaceState(null, '', url);
+  byId('lab-link').href = mode === 'fit' ? './?dataset=massvis_fit' : './';
+  const status = byId('status');
+  byId('results').hidden = true;
+  status.hidden = false;
+  status.textContent = `Loading ${label} results…`;
+  try {
+    const request = {cache: 'no-store', signal: controller.signal};
+    let resultsDirectory = `${directory}${mode}/`;
+    let response = await fetch(`${resultsDirectory}report.json`, request);
+    const legacyPad = mode === 'pad' && response.status === 404;
+    if (legacyPad) {
+      resultsDirectory = directory;
+      response = await fetch(`${resultsDirectory}report.json`, request);
+    }
+    if (!response.ok) throw Error('report');
+    const loaded = await response.json();
+    if (controller.signal.aborted) return;
+    if (!legacyPad && loaded.mode !== mode) throw Error('mode');
+    report = loaded;
+    mapDirectory = resultsDirectory;
+    const metric = byId('metric');
+    metric.querySelector('option[value="region_only"]').disabled = legacyPad;
+    if (legacyPad && metric.value === 'region_only') metric.value = 'ablation';
+    byId('summary').textContent = `TRIBE ${label} · Full-model OOF R² ${report.r2.toFixed(4)} · ` +
+      `${report.images.toLocaleString()} charts · ${report.groups.toLocaleString()} source groups`;
+    update();
+    byId('results').hidden = false;
+    status.hidden = true;
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    status.textContent = `${label} results unavailable. Generate them from the repository root with `;
+    const cmd = document.createElement('code');
+    cmd.textContent = `python -m web.interpret_ridge --mode ${mode}`;
+    status.append(cmd);
+  }
 }
-load().catch(() => {
-  byId('status').textContent = 'Results unavailable. In the tribe environment, run from the repository root: ';
-  const cmd = document.createElement('code');
-  cmd.textContent = 'python -m web.interpret_ridge';
-  byId('status').append(cmd);
-});
+
+for (const id of ['metric', 'view', 'time']) byId(id).addEventListener('change', update);
+byId('sort').addEventListener('change', () => showTable(byId('metric').value));
+byId('mode').value = new URLSearchParams(location.search).get('mode') === 'fit' ? 'fit' : 'pad';
+byId('mode').addEventListener('change', load);
+load();

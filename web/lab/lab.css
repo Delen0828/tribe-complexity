@@ -24,8 +24,14 @@ h2 { font-size: 1.125rem; letter-spacing: -.024em; line-height: 1.25; }
 .sidebar { min-width: 0; display: grid; gap: 1.15rem; }
 .results { min-width: 0; display: grid; gap: 1.15rem; }
 .source-toggle { display: flex; gap: .3rem; margin: 1rem 0; padding: .25rem; border-radius: .625rem; background: #eef3f5; }
-.source-toggle button { flex: 1; border: 1px solid transparent; border-radius: .4rem; background: transparent; color: var(--muted); font-size: .875rem; font-weight: 650; padding: .38rem .5rem; }
-.source-toggle button[aria-pressed="true"] { background: #fff; color: var(--accent); border-color: var(--line); }
+.source-toggle button, .simulation-choice span { flex: 1; border: 1px solid transparent; border-radius: .4rem; background: transparent; color: var(--muted); font-size: .875rem; font-weight: 650; padding: .38rem .5rem; }
+.source-toggle button[aria-pressed="true"], .simulation-choice input:checked + span { background: #fff; color: var(--accent); border-color: var(--line); }
+.simulation-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.simulation-picker legend { padding: 0; font-size: .875rem; font-weight: 700; }
+.simulation-picker .source-toggle { margin: .35rem 0 0; }
+.simulation-choice { flex: 1; margin: 0; cursor: pointer; text-align: center; }
+.simulation-choice span { display: block; }
+.simulation-choice input:focus-visible + span { outline: 3px solid #20988a; outline-offset: 3px; }
 label { display: block; margin: .85rem 0 .35rem; font-size: .875rem; font-weight: 700; }
 .optional { color: var(--muted); font-weight: 400; }
 input, select { width: 100%; max-width: 100%; min-height: 2.55rem; padding: .45rem .65rem; border: 1px solid #cbd8e0; border-radius: .42rem; background: white; color: var(--ink); font-size: .875rem; }

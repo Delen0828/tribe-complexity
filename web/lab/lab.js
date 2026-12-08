@@ -8,9 +8,12 @@ const UPLOAD_ID = /^upload-[a-f0-9]{32}$/;
 const PROGRESS_MIME = 'application/x-ndjson';
 const format = new Intl.NumberFormat();
 const imageCount = count => `${format.format(count)} ${count === 1 ? 'image' : 'images'}`;
+const simulationOptions = [...document.querySelectorAll('input[name="simulation"]')];
+const reports = new Map(), pendingReports = new Map();
+const views = new Map(), pendingViews = new Map();
 let report, selectedCell, galleryAxes, gallery = [], shown = 0;
 let mode = 'example', dataset = 'massvis', uploadId, uploadBusy = false;
-let reportRequest, analysisRequest;
+let requestedDataset = dataset, viewVersion = 0;
 let evaluationRequest, evaluationTarget;
 const groupNames = [];
 let memberships = [];
@@ -87,48 +90,29 @@ function setMode(value) {
   el('upload-panel').hidden = mode !== 'upload';
 }
 
-async function loadDataset(id) {
-  reportRequest?.abort();
-  analysisRequest?.abort();
-  const controller = new AbortController();
-  reportRequest = controller;
-  dataset = id;
+function loadExample() {
+  const id = simulationOptions.find(option => option.checked).value;
+  el('interpretability-link').href = id === 'massvis_fit' ? 'interpretability.html?mode=fit' : 'interpretability.html';
+  loadDataset(id);
+}
+
+function loadDataset(id) {
+  requestedDataset = id;
   setURL(id);
-  report = null;
-  selectedCell = undefined;
-  evaluationTarget = null;
-  clearEvaluation();
-  el('evaluation-panel').hidden = true;
-  clearAnalysisResults();
-  el('analysis-controls').hidden = true;
-  el('results-description').hidden = true;
-  showStatus('analysis-status', '');
-  showProgress('dataset', {message: 'Loading dataset…'});
-  try {
-    const loaded = await request('/api/report?' + new URLSearchParams({dataset: id}), {
-      signal: controller.signal,
-      onProgress: progress => {
-        if (!controller.signal.aborted) showProgress('dataset', progress);
-      },
-    });
-    if (controller.signal.aborted) return;
-    report = loaded;
-    const axisOptions = () => report.attributes.map(({label, key}) => new Option(label, key));
-    el('x-axis').replaceChildren(...axisOptions());
-    el('y-axis').replaceChildren(new Option('None', ''), ...axisOptions());
-    updateYAxis();
-    el('analysis-controls').hidden = false;
-    el('results-description').textContent = `${report.title} · ${imageCount(report.count)}` +
-      (report.complete ? '' : ` of ${format.format(report.selected_count)} simulated`) +
-      (report.resize_mode ? ` · TRIBE ${report.resize_mode} responses` : '');
-    el('results-description').hidden = false;
-    showStatus('dataset-status', '');
-  } catch (error) {
-    if (!controller.signal.aborted) showStatus('dataset-status', error.message, true);
-  } finally {
-    if (reportRequest === controller) el('dataset-progress').hidden = true;
-  }
-  if (!controller.signal.aborted && report) await refreshAnalysis();
+  return refreshAnalysis(true);
+}
+
+function fetchReport(id) {
+  if (pendingReports.has(id)) return pendingReports.get(id);
+  const cached = reports.get(id);
+  const query = new URLSearchParams({dataset: id});
+  if (cached) query.set('revision', cached.revision);
+  const pending = request('/api/report?' + query).then(loaded => {
+    if (loaded) reports.set(id, loaded);
+    return loaded || cached;
+  }).finally(() => pendingReports.delete(id));
+  pendingReports.set(id, pending);
+  return pending;
 }
 
 function updateYAxis() {
@@ -147,24 +131,114 @@ function clearAnalysisResults() {
   el('stimuli-panel').hidden = true;
 }
 
-async function refreshAnalysis() {
-  analysisRequest?.abort();
-  const controller = new AbortController();
-  analysisRequest = controller;
-  const query = {dataset, x: el('x-axis').value, y: el('y-axis').value, statistic: el('statistic').value};
-  clearAnalysisResults();
-  showStatus('analysis-status', 'Grouping responses…');
-  try {
-    const result = await request('/api/analysis?' + new URLSearchParams(query), {signal: controller.signal});
-    if (controller.signal.aborted) return;
-    renderMaps(result, query);
-    showStatus('analysis-status', '');
-  } catch (error) {
-    if (!controller.signal.aborted) showStatus('analysis-status', error.message, true);
+const cellKey = ({x, y}) => JSON.stringify([x, y]);
+
+async function prepareView(id, loaded, settings) {
+  const axes = new Set(loaded.attributes.map(({key}) => key));
+  const x = axes.has(settings.x) ? settings.x : loaded.attributes[0].key;
+  const y = axes.has(settings.y) && settings.y !== x ? settings.y : '';
+  const query = {dataset: id, revision: loaded.revision, x, y, statistic: settings.statistic, views: settings.views};
+  const params = new URLSearchParams(query);
+  const key = params.toString();
+  if (views.has(key)) {
+    const view = views.get(key);
+    views.delete(key);
+    views.set(key, view);
+    return view;
   }
+  if (pendingViews.has(key)) return pendingViews.get(key);
+  const pending = request('/api/analysis?' + params).then(async result => {
+    if (result.revision !== loaded.revision) return null;
+    const entries = await Promise.all(result.cells.filter(cell => cell.count).map(async cell => {
+      const image = new Image();
+      if (UPLOAD_ID.test(id)) image.loading = 'lazy';
+      const mapParams = new URLSearchParams({
+        ...query, id: result.id, x_axis: x, y_axis: y, x: cell.x, y: cell.y,
+      });
+      image.src = '/api/map?' + mapParams;
+      if (image.loading !== 'lazy') {
+        try {
+          await image.decode();
+        } catch {
+          return [cellKey(cell), null];
+        }
+      }
+      return [cellKey(cell), image];
+    }));
+    const view = {result, query, images: new Map(entries)};
+    if (entries.every(([, image]) => image)) {
+      views.set(key, view);
+      if (views.size > 8) views.delete(views.keys().next().value);
+    }
+    return view;
+  }).finally(() => pendingViews.delete(key));
+  pendingViews.set(key, pending);
+  return pending;
 }
 
-const cellKey = ({x, y}) => JSON.stringify([x, y]);
+function displayView(id, loaded, {result, query, images}) {
+  if (report !== loaded || dataset !== id) {
+    if (dataset !== id && (UPLOAD_ID.test(dataset) || UPLOAD_ID.test(id))) selectedCell = undefined;
+    dataset = id;
+    report = loaded;
+    clearEvaluation();
+    const axisOptions = () => report.attributes.map(({label, key}) => new Option(label, key));
+    el('x-axis').replaceChildren(...axisOptions());
+    el('y-axis').replaceChildren(new Option('None', ''), ...axisOptions());
+    el('results-description').textContent = `${report.title} · ${imageCount(report.count)}` +
+      (report.complete ? '' : ` of ${format.format(report.selected_count)} simulated`) +
+      (report.resize_mode ? ` · TRIBE ${report.resize_mode} responses` : '');
+    el('results-description').hidden = false;
+    el('analysis-controls').hidden = false;
+  }
+  el('x-axis').value = query.x;
+  el('y-axis').value = query.y;
+  updateYAxis();
+  clearAnalysisResults();
+  renderMaps(result, query, images);
+}
+
+async function prefetchOther(id, settings) {
+  const other = simulationOptions.find(option => option.value !== id)?.value;
+  if (!other || UPLOAD_ID.test(id)) return;
+  const loaded = reports.get(other) || await fetchReport(other);
+  await prepareView(other, loaded, settings);
+}
+
+async function refreshAnalysis(revalidate = false) {
+  const version = ++viewVersion;
+  const id = requestedDataset;
+  const keepAxes = id === dataset || (!UPLOAD_ID.test(dataset) && !UPLOAD_ID.test(id));
+  const settings = {x: keepAxes ? el('x-axis').value : '', y: keepAxes ? el('y-axis').value : '',
+    statistic: el('statistic').value, views: el('views').value};
+  const cached = reports.get(id);
+  showStatus('dataset-status', '');
+  showStatus('analysis-status', '');
+  if (!report) showProgress('dataset', {message: 'Loading dataset…'});
+  try {
+    let loaded = cached || await fetchReport(id);
+    if (version !== viewVersion) return;
+    let view = await prepareView(id, loaded, settings);
+    if (!view && version === viewVersion) {
+      loaded = await fetchReport(id);
+      view = await prepareView(id, loaded, settings);
+    }
+    if (version !== viewVersion) return;
+    if (!view) throw new Error('Predictions changed while loading. Try again.');
+    displayView(id, loaded, view);
+    showStatus('dataset-status', '');
+    prefetchOther(id, view.query).catch(() => {});
+    if (revalidate && cached && !UPLOAD_ID.test(id)) {
+      fetchReport(id).then(latest => {
+        if (version === viewVersion && latest !== loaded) refreshAnalysis();
+      }).catch(() => {});
+    }
+  } catch (error) {
+    if (version === viewVersion) showStatus(id === dataset && report ? 'analysis-status' : 'dataset-status', error.message, true);
+  } finally {
+    if (version === viewVersion) el('dataset-progress').hidden = true;
+  }
+}
 
 function axisHeading(row, label, scope) {
   const heading = document.createElement('th');
@@ -187,7 +261,7 @@ function mapMatrix(maps, columns) {
   return table.createTBody();
 }
 
-function mapCard(cell, label, query, id) {
+function mapCard(cell, label, query, image) {
   const card = document.createElement('button');
   card.className = 'map-card';
   card.type = 'button';
@@ -209,28 +283,26 @@ function mapCard(cell, label, query, id) {
 
   const preview = document.createElement('span');
   preview.className = 'map-image';
-  const image = document.createElement('img');
-  image.alt = `Simulated cortical response for ${label}`;
-  const views = el('views').value;
-  image.width = views === 'inferior' ? 285 : 570;
-  image.height = {inferior: 257, four: 513, all: 770}[views];
-  image.loading = 'lazy';
-  const params = new URLSearchParams({
-    ...query, id, x_axis: query.x, y_axis: query.y, x: cell.x, y: cell.y, views,
-  });
-  image.src = '/api/map?' + params;
-  image.addEventListener('error', () => {
+  const showMapError = () => {
     const error = document.createElement('span');
     error.className = 'help error';
     error.textContent = 'Brain map unavailable';
     preview.replaceChildren(error);
-  });
-  preview.append(image);
+  };
+  if (!image || (image.complete && !image.naturalWidth)) {
+    showMapError();
+  } else {
+    image.alt = `Simulated cortical response for ${label}`;
+    image.width = query.views === 'inferior' ? 285 : 570;
+    image.height = {inferior: 257, four: 513, all: 770}[query.views];
+    image.onerror = showMapError;
+    preview.append(image);
+  }
   card.append(heading, preview);
   return card;
 }
 
-function renderMaps({id, axes, cells, limit}, query) {
+function renderMaps({axes, cells, limit}, query, images) {
   const maps = el('maps');
   const matrix = query.y ? mapMatrix(maps, axes.x) : null;
   const populated = cells.filter(cell => cell.count);
@@ -252,7 +324,7 @@ function renderMaps({id, axes, cells, limit}, query) {
         continue;
       }
       const label = row ? `${xGroup.label} × ${yGroup.label}` : xGroup.label;
-      const card = mapCard(cell, label, query, id);
+      const card = mapCard(cell, label, query, images.get(cellKey(cell)));
       const select = () => selectCell(cell, label, xGroup.label, query);
       card.addEventListener('click', select);
       slot.append(card);
@@ -279,14 +351,13 @@ function selectCell(cell, label, xLabel, query) {
   el('stimuli-panel').hidden = false;
   el('stimuli').replaceChildren();
   renderStimuli();
-  updateEvaluation(xLabel);
+  updateEvaluation(xLabel, query.x);
 }
 
 function renderStimuli() {
   const end = Math.min(shown + 18, gallery.length);
   const scores = [];
-  if (galleryAxes.includes('ivc')) scores.push(['ivc_score', 'IVC score (pad)', 3, '']);
-  if (galleryAxes.includes('ivc_fit')) scores.push(['ivc_fit_score', 'IVC score (fit)', 3, '']);
+  if (galleryAxes.includes('ivc')) scores.push(['ivc_score', 'IVC score', 3, '']);
   if (!scores.length || galleryAxes.includes('complexity')) {
     scores.push(['score', 'Complexity rating', 1, ' / 100']);
   }
@@ -342,8 +413,7 @@ function updateModelOptions() {
   el('train-models').disabled = !selectedModels().length;
 }
 
-function updateEvaluation(groupLabel) {
-  const key = el('x-axis').value;
+function updateEvaluation(groupLabel, key) {
   const definition = report.attributes.find(attribute => attribute.key === key);
   const membership = definition.kind === 'membership';
   const nextTarget = JSON.stringify([key, membership ? selectedCell.x : null]);
@@ -414,7 +484,8 @@ function showPerformance(result) {
     details.append(summary, table);
     return details;
   });
-  el('performance-summary').textContent = `${result.dataset} · ${result.target} · ` +
+  const simulation = report.resize_mode ? ` · TRIBE ${report.resize_mode}` : '';
+  el('performance-summary').textContent = `${result.dataset}${simulation} · ${result.target} · ` +
     `${format.format(result.train_count)} training / ${format.format(result.test_count)} test images`;
   el('performance-baseline').textContent = categorical
     ? `Baseline always predicts "${result.baseline.value}" (training majority).`
@@ -440,7 +511,7 @@ el('evaluation-form').addEventListener('submit', async event => {
         if (!controller.signal.aborted) showProgress('evaluation', progress);
       },
       body: JSON.stringify({
-        dataset, target: el('x-axis').value, mode: el('prediction-mode').value,
+        dataset, revision: report.revision, target: galleryAxes[0], mode: el('prediction-mode').value,
         models, train_percent: el('train-percent').valueAsNumber,
         selected_group: selectedCell.x,
       }),
@@ -608,10 +679,10 @@ el('upload-panel').addEventListener('submit', async event => {
 
 el('example-mode').addEventListener('click', () => {
   setMode('example');
-  if (dataset !== el('dataset').value || !report) loadDataset(el('dataset').value);
-  else setURL(dataset);
+  loadExample();
 });
 el('upload-mode').addEventListener('click', () => setMode('upload'));
+for (const option of simulationOptions) option.addEventListener('change', loadExample);
 el('x-axis').addEventListener('change', () => {
   updateYAxis();
   selectedCell = undefined;
@@ -620,9 +691,9 @@ el('x-axis').addEventListener('change', () => {
   el('evaluation-panel').hidden = true;
   refreshAnalysis();
 });
-el('y-axis').addEventListener('change', refreshAnalysis);
-el('statistic').addEventListener('change', refreshAnalysis);
-el('views').addEventListener('change', refreshAnalysis);
+el('y-axis').addEventListener('change', () => refreshAnalysis());
+el('statistic').addEventListener('change', () => refreshAnalysis());
+el('views').addEventListener('change', () => refreshAnalysis());
 el('images').addEventListener('change', showFiles);
 el('add-group').addEventListener('click', addGroup);
 el('group-name').addEventListener('keydown', event => {
@@ -646,7 +717,9 @@ function start() {
     showStatus('upload-status', 'Checking inference status…');
     watchUpload(initial);
   } else {
-    loadDataset(el('dataset').value);
+    const option = simulationOptions.find(option => option.value === initial);
+    if (option) option.checked = true;
+    loadExample();
   }
 }
 

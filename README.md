@@ -15,11 +15,13 @@ python -m pip install '.[web]'
 
 The lab opens at **http://127.0.0.1:8000/lab/**. Use `--no-open` for a headless machine.
 
-The lab finds MASSVIS in `run/tribe/outputs/` or in the downloaded archive's `asset/run/tribe/outputs/`. Keep the extracted `asset/` directory at the repository root. The lab uses the first location with `massvis_all/selection.json`, combines matching prediction NPZ and JSON files from the main and supplemental runs there, and shows the resulting coverage. The `dev` branch's `data/massvis/README.md` documents how to generate the caches from the original dataset.
+The lab finds MASSVIS in `run/tribe/outputs/` or in the downloaded archive's `asset/run/tribe/outputs/`. Keep the extracted `asset/` directory at the repository root. For pad responses, the lab uses the first location with `massvis_all/selection.json` and combines matching prediction NPZ and JSON files from the main and supplemental runs there. For fit responses, it looks for `massvis_fit/responses.json` and its prediction NPZ files. In the **Dataset** panel, choose **Pad** or **Fit** under **TRIBE simulation** to switch runs. The response summary shows the resize mode and how many images have finished inference. The `dev` branch's `data/massvis/README.md` documents how to generate the pad caches from the original dataset.
+
+The lab builds a local cache of verified stimulus-onset responses in `run/tribe/cache/visualizer/`. It uses about 454 MiB per complete MASSVIS mode. The lab reuses it across server restarts and rebuilds it when the response files change.
 
 ## IVC complexity
 
-Select **IVC complexity (pad)** or **IVC complexity (fit)** on either axis. The lab ranks the full MASSVIS selection separately for each score and groups it into Low, Mid and High thirds. With an IVC option on the X axis, **Numeric value** uses that option's continuous score. The bundled MASSVIS brain maps use the saved pad-mode TRIBE responses.
+Select **IVC complexity** on either axis. The lab uses the Pad scores in Pad mode and the Fit scores in Fit mode. It ranks the full MASSVIS selection for the selected mode and groups it into Low, Mid and High thirds. With IVC on the X axis, **Numeric value** uses the continuous score for that mode.
 
 The calculation uses four entropy and seven PNG compression features with the authors' original training coefficients. Both modes use a 375 × 375 image. **Pad** preserves the aspect ratio and fills the margins with white. **Fit** stretches the image to 1:1 and fills the square with the chart. Pillow's PNG byte counts can differ from MATLAB's. [Zhou et al., Neural dissociation between computational and subjective image complexity](https://doi.org/10.1037/aca0000605)
 
@@ -41,11 +43,17 @@ simulate('run/tribe/prepared/massvis_fit/prepared.json', prepared=True,
 PY
 ```
 
+Rerun the same command to resume an interrupted fit run. The lab can read the completed fit responses while inference is running.
+
+For parallel inference, save the example as a Python script, put the `simulate` call under `if __name__ == '__main__':`, and pass `workers=4`. Each worker loads a model on the selected device. You can change the worker count when resuming from the same output directory.
+
 ## Ridge interpretability
 
-Open **Ridge interpretability** from the lab to view cortical maps for ROI ablation, grouped permutation, and signed Haufe patterns. The analysis uses all three saved TRIBE v2 time points and groups cross-validation folds by source image hash.
+Open **Ridge interpretability** from the lab, then choose **Pad** or **Fit** to view that run’s cortical maps for ROI ablation, grouped permutation, signed Haufe patterns, and region-only prediction. Each region-only Ridge model uses all three time points from a single Destrieux region in one hemisphere to predict the continuous perceived complexity score. The map and sortable table show its pooled held-out R². The two runs use the same image folds, grouped by source image hash.
 
-The page reads a precomputed report. In the lab's Python environment with PyTorch installed, generate it from the complete MASSVIS cache with `python -m web.interpret_ridge`. The command uses CUDA when available and accepts `--device cpu`. It saves resumable fold checkpoints and publishes the report and maps under `run/tribe/outputs/complexity_comparison/ridge_interpretability/`.
+With PyTorch installed in the lab's `.venv`, run `.venv/bin/python -m web.interpret_ridge` to generate both reports from the complete MASSVIS caches. Use `--mode pad` or `--mode fit` to generate one report. The command uses CUDA when available and accepts `--device cpu`. It saves resumable fold checkpoints, out-of-fold predictions, and browser maps under the `pad/` and `fit/` subdirectories of `run/tribe/outputs/complexity_comparison/ridge_interpretability/`.
+
+On Blackwell GPUs, use PyTorch 2.7 or newer built for CUDA 12.8 or newer. Ridge analyzes saved predictions and needs PyTorch and the lab dependencies. [PyTorch Blackwell support](https://pytorch.org/blog/pytorch-2-7/)
 
 Run the numerical test with `python -m unittest web.test_interpret_ridge`. With Playwright and Chromium available, run `node web/test_interpretability.cjs` while the lab is running. Add `--fixture` to exercise the browser controls with test data before the report is generated.
 
@@ -54,6 +62,8 @@ Run the numerical test with `python -m unittest web.test_interpret_ridge`. With 
 Pick the prediction target on the **X axis**, then check the models you want to compare and choose a training percentage in **Predict from fMRI**. **Train and test** uses the same training and test images for all selected models. The overall table shows one column per model. Expand a model's **by group** section for its scores on each group. Models use the 20,484 vertex values at stimulus onset for each image. Exact duplicate images stay in the same partition. The lab shows the actual train/test counts after splitting.
 
 Ridge, RBF SVM, and decision trees can predict group labels or numeric values. For numeric labels, **Numeric value** also offers linear regression and Lasso. Classification reports accuracy, macro F1, and precision, recall, and F1 by group. Numeric prediction reports MAE, RMSE, and R², with errors by group. The classification baseline always predicts the most common training class. The numeric baseline always predicts the mean training value. For uploads, selecting a group lets the model predict membership in that group when both classes have sufficient examples.
+
+The lab uses CUDA for MASSVIS training when it finds a compatible PyTorch installation. It retries a model on CPU if CUDA runs out of memory or cannot complete the model. Small uploads run on CPU. Use `--device cpu` to force CPU execution or `--device cuda:N` to select a GPU. RBF SVM builds its kernel on the GPU and fits the support vectors with libsvm on the CPU. Lasso uses the GPU to screen vertices and the CPU to fit the selected subset.
 
 ## Run inference on your images
 

@@ -1,9 +1,14 @@
 """Dataset ingestion and portable response bundles."""
-from contextlib import ExitStack
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import ExitStack, closing
 import csv
 from dataclasses import dataclass
+from functools import cache
 from hashlib import sha256 as text_hash
+from itertools import islice
 import json
+from multiprocessing import get_context
+import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -164,11 +169,69 @@ def load_response_run(path):
     return run
 
 
+def stimulus_predictor(device, cpu_threads, hub_cache, features, mode, checksums):
+    @cache
+    def model():
+        return TribeEncoder(device, cpu_threads, hub_cache, features)
+
+    def predict(item):
+        started = perf_counter()
+        try:
+            with ExitStack() as media:
+                if item.preparation is None:
+                    # Transient media paths keep upstream feature-cache keys independent.
+                    temporary = media.enter_context(TemporaryDirectory(prefix="stimulus-brain-"))
+                    video = Path(temporary) / "stimulus.mp4"
+                    preparation = prepare_image(item.path, video, resize_mode=mode)
+                    if sha256(item.path) != checksums[item.id]:
+                        raise ValueError("source changed during preparation")
+                else:
+                    video = item.path
+                    preparation = item.preparation
+                    if sha256(video) != preparation["prepared_video_sha256"]:
+                        raise ValueError("prepared video SHA-256 mismatch")
+                values, times = model().predict(video)
+            validate_signal(values, times)
+        except Exception as exc:
+            raise ValueError(f"{item.location()}: {exc}") from exc
+        return values, times, preparation, started
+
+    return predict
+
+
+def initialize_prediction_worker(device, cpu_threads, hub_cache, features, mode, checksums):
+    global worker_predictor
+    worker_predictor = stimulus_predictor(device, cpu_threads, hub_cache,
+                                         features / f"worker-{os.getpid()}", mode, checksums)
+
+
+def predict_in_worker(item):
+    return worker_predictor(item)
+
+
+def parallel_predictions(items, workers, predictor_args):
+    items = iter(items)
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn"),
+                             initializer=initialize_prediction_worker, initargs=predictor_args) as pool:
+        pending = {pool.submit(predict_in_worker, item): item for item in islice(items, workers)}
+        while pending:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                item = pending.pop(future)
+                result = future.result()
+                next_item = next(items, None)
+                if next_item is not None:
+                    pending[pool.submit(predict_in_worker, next_item)] = next_item
+                yield item, result
+
+
 def simulate(manifest, *, encoder="tribev2", output_dir, device="cpu", cpu_threads=2,
-             hub_cache=None, feature_cache=None, resize_mode=None, prepared=False):
-    """Encode still images from a CSV or prepared clips from a JSON manifest."""
+             hub_cache=None, feature_cache=None, resize_mode=None, prepared=False, workers=1):
+    """Encode images or prepared clips, optionally with independent model workers."""
     if encoder != "tribev2":
         raise ValueError(f"Unknown encoder {encoder!r}. Use tribev2.")
+    if type(workers) is not int or workers < 1:
+        raise ValueError("workers must be a positive integer")
     manifest = Path(manifest).resolve()
     if prepared:
         stimuli, checksums, mode, manifest_hash = load_prepared_stimuli(manifest)
@@ -200,7 +263,7 @@ def simulate(manifest, *, encoder="tribev2", output_dir, device="cpu", cpu_threa
         run["status"] = "running"
         write_json(path, run)
         records = run["responses"]
-        model = None
+        pending = []
         for item in stimuli:
             if item.id in records:
                 try:
@@ -209,28 +272,23 @@ def simulate(manifest, *, encoder="tribev2", output_dir, device="cpu", cpu_threa
                 except ValueError:
                     del records[item.id]
                     write_json(path, run)
-            started = perf_counter()
+            pending.append(item)
+        if not pending:
+            run["status"] = "complete"
+            write_json(path, run)
+            return path
+        features = (Path(feature_cache).resolve() if feature_cache else
+                    Path(cleanup.enter_context(TemporaryDirectory(prefix="stimulus-brain-features-"))))
+        predictor_args = (identity["device"], cpu_threads, hub_cache, features, mode, checksums)
+        worker_count = min(workers, len(pending))
+        if worker_count > 1:
+            predictions = cleanup.enter_context(closing(parallel_predictions(pending, worker_count, predictor_args)))
+        else:
+            predict = stimulus_predictor(*predictor_args)
+            predictions = ((item, predict(item)) for item in pending)
+        for item, (values, times, preparation, started) in predictions:
             filename = response_name(item.id)
             try:
-                with ExitStack() as media:
-                    if item.preparation is None:
-                        # Transient media paths keep upstream feature-cache keys independent.
-                        temporary = media.enter_context(TemporaryDirectory(prefix="stimulus-brain-"))
-                        video = Path(temporary) / "stimulus.mp4"
-                        preparation = prepare_image(item.path, video, resize_mode=mode)
-                        if sha256(item.path) != checksums[item.id]:
-                            raise ValueError("source changed during preparation")
-                    else:
-                        video = item.path
-                        preparation = item.preparation
-                        if sha256(video) != preparation["prepared_video_sha256"]:
-                            raise ValueError("prepared video SHA-256 mismatch")
-                    if model is None:
-                        features = (Path(feature_cache).resolve() if feature_cache
-                                    else Path(cleanup.enter_context(TemporaryDirectory(prefix="stimulus-brain-features-"))))
-                        model = TribeEncoder(identity["device"], cpu_threads, hub_cache, features)
-                    values, times = model.predict(video)
-                validate_signal(values, times)
                 with atomic_output(directory / filename, "wb") as handle:
                     np.savez_compressed(handle, signal=values, times_seconds=times)
                 records[item.id] = {

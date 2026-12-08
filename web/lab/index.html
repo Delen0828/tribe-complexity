@@ -19,8 +19,19 @@
             <button type="button" id="upload-mode" aria-pressed="false">Upload</button>
           </div>
           <div id="example-panel">
-            <label for="dataset">Example dataset</label>
-            <select id="dataset"><option value="massvis">MASSVIS</option></select>
+            <fieldset class="simulation-picker">
+              <legend>TRIBE simulation</legend>
+              <div class="source-toggle">
+                <label class="simulation-choice">
+                  <input class="sr-only" type="radio" name="simulation" value="massvis" checked>
+                  <span>Pad</span>
+                </label>
+                <label class="simulation-choice">
+                  <input class="sr-only" type="radio" name="simulation" value="massvis_fit">
+                  <span>Fit</span>
+                </label>
+              </div>
+            </fieldset>
             <a class="text-link" href="https://massvis.mit.edu/">About MASSVIS</a>
           </div>
           <form id="upload-panel" hidden>
@@ -44,7 +55,7 @@
           <p class="help upload-status" id="upload-status" role="status" hidden></p>
           <button type="button" id="open-upload" class="secondary" hidden>Open uploaded results</button>
           <p class="help" id="dataset-status" role="status" hidden></p>
-          <a class="text-link" href="interpretability.html">Ridge interpretability</a>
+          <a class="text-link" id="interpretability-link" href="interpretability.html">Ridge interpretability</a>
           <progress class="panel-progress" id="dataset-progress" aria-label="Dataset loading" hidden></progress>
           <div class="sidebar-controls" id="analysis-controls" hidden>
             <h2>Analysis</h2>

@@ -3,16 +3,19 @@ import csv
 import hashlib
 import json
 import math
+import os
 
 import numpy as np
 
-from stimulus_brain._encoder import PROTOCOL, TRIBE_REPO
-from stimulus_brain._io import read_json, sha256
+from stimulus_brain._encoder import PROTOCOL, TRIBE_REPO, image_protocol
+from stimulus_brain._io import atomic_output, read_json, sha256
+from stimulus_brain._responses import MANIFEST_NAME, load_response_run, read_response, response_name
 from web.analysis import TERTILE_LABELS, tertile_membership
 
 MASSVIS_PATH = 'run/tribe/outputs'
 MASSVIS_PATHS = (MASSVIS_PATH, f'asset/{MASSVIS_PATH}')
 SELECTION_PATH = 'massvis_all/selection.json'
+FIT_PATH = f'massvis_fit/{MANIFEST_NAME}'
 IVC_PATH = 'asset/data/massvis/annotations/output/ivc.csv'
 IVC_FIT_PATH = 'asset/data/massvis/annotations/output/ivc_fit.csv'
 CACHE_FOLDERS = ('massvis_all', 'complexity_comparison/completed', 'massvis_sample',
@@ -53,7 +56,7 @@ COUNTS = ('charts', 'colors', 'quantitative', 'categorical', 'chart_types')
 CATEGORIES = {'G': 'Government', 'I': 'Infographic', 'N': 'News', 'S': 'Science'}
 
 
-def describe(rows, population, ivc_scores=None, ivc_fit_scores=None):
+def describe(rows, population, ivc_scores=None):
     scores = {row['index']: row['score'] for row in population}
     if not scores or not all(math.isfinite(value) and 0 <= value <= 100 for value in scores.values()):
         raise ValueError('Invalid perceived complexity scores')
@@ -73,20 +76,14 @@ def describe(rows, population, ivc_scores=None, ivc_fit_scores=None):
             definitions.append(dict(key=key, label=label, kind=kind))
     rows = [dict(row, attributes=dict(row['attributes'], complexity=perceived[row['index']]))
             for row in rows]
-    ivc_definitions = []
-    for key, label, field, scores in (
-            ('ivc', 'IVC complexity (pad)', 'ivc_score', ivc_scores),
-            ('ivc_fit', 'IVC complexity (fit)', 'ivc_fit_score', ivc_fit_scores)):
-        if not scores:
-            continue
-        groups = tertile_membership(scores)
-        ivc_definitions.append(dict(key=key, label=label, kind='tertile',
-                                    values=TERTILE_LABELS, numeric_field=field))
+    if ivc_scores:
+        groups = tertile_membership(ivc_scores)
+        definitions.insert(1, dict(key='ivc', label='IVC complexity', kind='tertile',
+                                   values=TERTILE_LABELS, numeric_field='ivc_score'))
         for row in rows:
             index = row['index']
-            row['attributes'][key] = groups[index]
-            row[field] = scores[index]
-    definitions[1:1] = ivc_definitions
+            row['attributes']['ivc'] = groups[index]
+            row['ivc_score'] = ivc_scores[index]
     return rows, definitions
 
 
@@ -111,9 +108,16 @@ def massvis_outputs(root):
                  if (root / path / SELECTION_PATH).is_file()), None)
 
 
+def fit_manifest(root):
+    return next((root / path / FIT_PATH for path in MASSVIS_PATHS
+                 if (root / path / FIT_PATH).is_file()), None)
+
+
 def cached_predictions(outputs, population):
     remaining = {row['index']: row for row in population}
     for name in CACHE_FOLDERS:
+        if not remaining:
+            break
         directory = outputs / name
         for receipt in sorted(directory.glob('prediction_*.json')):
             index = receipt.stem.removeprefix('prediction_')
@@ -165,40 +169,126 @@ def read_cached_response(row, path, receipt_path, selection, *, full=False):
         return values if full else values[0].copy()
 
 
-def load_cached(root, snapshot, progress=None):
+def fit_predictions(root, outputs, population, run, directory):
+    encoding = run['encoding']
+    if encoding.get('encoder') != 'tribev2' or encoding['protocol'] != image_protocol('fit'):
+        raise ValueError('The MASSVIS fit cache requires TRIBE v2 fit responses.')
+    hashes = run.get('source_hashes')
+    if not isinstance(hashes, dict):
+        raise ValueError('The MASSVIS fit cache is missing source hashes.')
+    images = cached_image_sources(outputs, population)
+    rows = {str(row['index']): row for row in population}
+    for stimulus_id, record in run['responses'].items():
+        row = rows.get(stimulus_id)
+        if row is None:
+            raise ValueError(f'Unknown MASSVIS fit stimulus {stimulus_id}.')
+        digest = hashes.get(stimulus_id)
+        image, cached_digest = images.get(row['index'], (None, None))
+        if image is None or digest != cached_digest or not image.is_file():
+            image, original_digest = verified_image_source(root, row, {})
+            if digest != original_digest:
+                raise ValueError(f'Source mismatch for MASSVIS fit stimulus {stimulus_id}.')
+        yield dict(row, sha256=digest), directory / response_name(stimulus_id), record, image
+
+
+def load_maps(cache, revision, predictions, selection, progress):
+    shape = (len(predictions), 20484)
+    dtype = np.dtype('<f4')
+    header = revision.encode('ascii')
+    try:
+        with cache.open('rb') as handle:
+            if (handle.read(len(header)) == header
+                    and os.fstat(handle.fileno()).st_size == len(header) + math.prod(shape) * dtype.itemsize):
+                return np.memmap(handle, mode='r', dtype=dtype, offset=len(header), shape=shape)
+    except (OSError, ValueError):
+        pass
+
+    maps = np.empty(shape, dtype=dtype)
+    if progress:
+        progress('Reading responses…', 0, len(maps))
+    for i, (row, signal, receipt, _) in enumerate(predictions, start=1):
+        if isinstance(receipt, dict):
+            values, _ = read_response(signal.parent, receipt)
+            maps[i - 1] = values[0]
+        else:
+            maps[i - 1] = read_cached_response(row, signal, receipt, selection)
+        if progress and (i % 64 == 0 or i == len(maps)):
+            progress('Reading responses…', i, len(maps))
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        with atomic_output(cache, 'wb') as handle:
+            handle.write(header)
+            handle.write(memoryview(maps).cast('B'))
+    except OSError:
+        # A read-only or full cache directory can still serve verified responses.
+        pass
+    return maps
+
+
+def load_cached(root, snapshot, progress=None, *, resize_mode='pad'):
     if progress:
         progress('Finding saved responses…')
     outputs = massvis_outputs(root)
     if outputs is None:
         raise FileNotFoundError('MASSVIS is unavailable. Set up the local MASSVIS cache as described in README.md.')
     path = outputs / SELECTION_PATH
+    root_prefix = root.as_posix().rstrip('/') + '/'
+    file_stats = []
+
+    def track(file):
+        stat = file.stat()
+        file_stats.append((file.as_posix().removeprefix(root_prefix), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+
+    track(path)
     selection = read_json(path)
-    predictions = sorted(cached_predictions(outputs, selection['rows']), key=lambda item: item[0]['index'])
-    if not predictions:
-        raise FileNotFoundError('No completed MASSVIS predictions.')
-    files = [path] + [f for _, signal, receipt, _ in predictions for f in (signal, receipt)]
-    ivc_paths = [root / name for name in (IVC_PATH, IVC_FIT_PATH)]
-    files.extend(path for path in ivc_paths if path.is_file())
-    fingerprint = hashlib.sha256(json.dumps([
-        (p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size)
-        for p in files]).encode()).hexdigest()
+    population = selection['rows']
+    if resize_mode == 'fit':
+        manifest = fit_manifest(root)
+        if manifest is None:
+            raise FileNotFoundError('MASSVIS fit responses are unavailable. See README.md for inference setup.')
+        track(manifest)
+        run = load_response_run(manifest)
+        if not run['responses']:
+            raise FileNotFoundError('No completed MASSVIS fit predictions yet.')
+        for key in sorted(run['responses']):
+            track(manifest.parent / response_name(key))
+        predictions = fit_predictions(root, outputs, population, run, manifest.parent)
+    else:
+        predictions = sorted(cached_predictions(outputs, population), key=lambda item: item[0]['index'])
+        if not predictions:
+            raise FileNotFoundError('No completed MASSVIS predictions.')
+        recovered = outputs / RECOVERED
+        for _, signal, receipt, image in predictions:
+            track(signal)
+            track(receipt)
+            if image.parent == recovered:
+                track(image)
+                track(image.with_suffix('.json'))
+    maps_revision = hashlib.sha256(json.dumps(['massvis-v1', resize_mode, file_stats]).encode()).hexdigest()
+    ivc_path = root / (IVC_FIT_PATH if resize_mode == 'fit' else IVC_PATH)
+    ivc_available = ivc_path.is_file()
+    fingerprint = maps_revision
+    if ivc_available:
+        track(ivc_path)
+        fingerprint = hashlib.sha256(json.dumps([maps_revision, file_stats[-1]]).encode()).hexdigest()
     if snapshot is not None and snapshot[0]['revision'] == fingerprint:
         return snapshot
-    rows = [dict(index=row['index'], score=row['score'], filename=row['filename'],
-                 attributes=row['attributes'], image='/' + image.relative_to(root).as_posix())
-            for row, _, _, image in predictions]
-    ivc_scores = [read_ivc_scores(path, selection['rows']) if path.is_file() else None
-                  for path in ivc_paths]
-    rows, attributes = describe(rows, selection['rows'], *ivc_scores)
-    count, selected = len(rows), len(selection['rows'])
-    maps = np.empty((count, 20484), dtype=np.float32)
-    if progress:
-        progress('Reading responses…', 0, count)
-    for i, (row, signal, receipt, _) in enumerate(predictions, start=1):
-        maps[i - 1] = read_cached_response(row, signal, receipt, selection)
-        if progress and (i % 64 == 0 or i == count):
-            progress('Reading responses…', i, count)
-    metadata = dict(dataset='massvis', title='MASSVIS', resize_mode='pad', attributes=attributes, rows=rows,
+    if resize_mode == 'fit':
+        predictions = sorted(predictions, key=lambda item: item[0]['index'])
+    rows = []
+    for row, _, _, image in predictions:
+        path = image.as_posix()
+        if not path.startswith(root_prefix):
+            raise ValueError(f'MASSVIS image is outside the lab directory: {image}')
+        rows.append(dict(index=row['index'], score=row['score'], filename=row['filename'],
+                         attributes=row['attributes'], image=path[len(root_prefix) - 1:]))
+    ivc_scores = read_ivc_scores(ivc_path, population) if ivc_available else None
+    rows, attributes = describe(rows, population, ivc_scores)
+    count, selected = len(rows), len(population)
+    cache = root / 'run/tribe/cache/visualizer' / f'massvis-{resize_mode}.f32'
+    maps = load_maps(cache, maps_revision, predictions, selection, progress)
+    metadata = dict(dataset='massvis_fit' if resize_mode == 'fit' else 'massvis', title='MASSVIS',
+                    resize_mode=resize_mode, attributes=attributes, rows=rows,
                     count=count, selected_count=selected, complete=count == selected,
                     revision=fingerprint,
                     source_hashes={row['index']: row['sha256'] for row, *_ in predictions})

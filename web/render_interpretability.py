@@ -1,4 +1,4 @@
-"""Render the five signed maps before publishing the browser report."""
+"""Render the cortical maps before publishing the browser report."""
 import json
 from pathlib import Path
 import tempfile
@@ -16,7 +16,10 @@ def publish(folder, report, pattern, labels):
 
     fs = datasets.fetch_surf_fsaverage(mesh="fsaverage5", data_dir=str(ROOT / "cache/nilearn"))
     maps = {key: (np.r_[np.nan, [row[key] for row in report["regions"]]][labels], key)
-            for key in ("ablation", "permutation")}
+            for key in ("ablation", "permutation", "region_only")}
+    region_min = float(np.nanmin(maps["region_only"][0]))
+    region_max = float(np.nanmax(maps["region_only"][0]))
+    report["region_range"] = [region_min, max(region_max, region_min + 1e-12)]
     for t, values in enumerate(pattern):
         maps[f"haufe-{t}"] = (values, "haufe")
     panels = [("both", "ventral"), ("left", "lateral"), ("right", "lateral"),
@@ -25,7 +28,9 @@ def publish(folder, report, pattern, labels):
         for hemi, view in panels:
             fig = plt.figure(figsize=(3.7, 3.1), facecolor="white")
             try:
-                brain(fig, 111, fs, values, hemi, view, max(report["limits"][metric], 1e-12))
+                color_range = report["region_range"] if metric == "region_only" else None
+                brain(fig, 111, fs, values, hemi, view, max(report["limits"][metric], 1e-12),
+                      color_range=color_range)
                 fig.subplots_adjust(left=0, right=1, top=.93, bottom=0)
                 with tempfile.NamedTemporaryFile(dir=folder, suffix=".png", delete=False) as tmp:
                     fig.savefig(tmp, format="png", dpi=125)

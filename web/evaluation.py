@@ -1,4 +1,6 @@
 """Fit supervised models to individual stimulus-onset responses."""
+import logging
+
 import numpy as np
 from sklearn.linear_model import Lasso, Ridge, RidgeClassifier
 from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_support, r2_score
@@ -15,6 +17,7 @@ MODELS = {
     'linear': 'Linear regression', 'lasso': 'Lasso',
 }
 REGRESSION_ONLY = ('linear', 'lasso')
+LOG = logging.getLogger(__name__)
 
 
 def split_rows(source_hashes, labels, train_fraction, require_all_classes):
@@ -54,42 +57,80 @@ def rbf_kernel(left, right, gamma):
     return np.exp(result, out=result)
 
 
-def fit_models(models, train, test, y_train, classification, threads, progress=None):
+def cuda_backend(device):
+    if device != 'cpu':
+        try:
+            from web import evaluation_cuda
+            active = evaluation_cuda.training_device(device)
+            if active is not None:
+                return evaluation_cuda, active
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            LOG.info('CUDA training unavailable: %s', error)
+    return None, None
+
+
+def prediction_model(model, classification):
+    if model == 'tree':
+        factory = DecisionTreeClassifier if classification else DecisionTreeRegressor
+        return factory(max_depth=6, random_state=0)
+    if model == 'rbf':
+        return SVC(kernel='precomputed', C=100) if classification else SVR(kernel='precomputed', C=100, epsilon=2)
+    if model == 'lasso':
+        return Lasso(alpha=0.2, max_iter=2000, tol=0.001)
+    if classification:
+        return RidgeClassifier(alpha=100, solver='lsqr')
+    return Ridge(alpha=100 if model == 'ridge' else 0, solver='lsqr')
+
+
+def fit_models(models, train, test, y_train, classification, threads, progress=None, *, device='auto'):
     predictions = {}
     scaler = None
     total = 2 * len(models) + 1
     # Fit the tree on raw values before standardizing the shared arrays in place.
     ordered = sorted(models, key=lambda model: model != 'tree')
-    with threadpool_limits(limits=threads, user_api='blas'):
-        for i, model in enumerate(ordered):
-            if progress:
-                progress(f'Training {MODELS[model]}…', 2 * i, total)
-            if model == 'tree':
-                factory = DecisionTreeClassifier if classification else DecisionTreeRegressor
-                estimator = factory(max_depth=6, random_state=0)
-            else:
-                if scaler is None:
+    backend, active = cuda_backend(device) if len(train) >= 128 else (None, None)
+    accelerator = None
+    if backend is not None:
+        try:
+            accelerator = backend.CudaModels(train, test, y_train, classification, active)
+        except RuntimeError as error:
+            LOG.warning('Using CPU for model training: %s', error)
+    try:
+        with threadpool_limits(limits=threads, user_api='blas'):
+            for i, model in enumerate(ordered):
+                estimator = prediction_model(model, classification)
+                if accelerator is not None:
+                    if progress:
+                        progress(f'Training {MODELS[model]} with CUDA…', 2 * i, total)
+                    try:
+                        result = accelerator.fit(model, estimator)
+                        if not np.isfinite(result).all():
+                            raise ArithmeticError('Non-finite CUDA model result')
+                        predictions[model] = result
+                    except (RuntimeError, ArithmeticError) as error:
+                        LOG.warning('Retrying %s on CPU: %s', MODELS[model], error)
+                    else:
+                        if progress:
+                            progress(f'Testing {MODELS[model]}…', 2 * i + 1, total)
+                        continue
+                if progress:
+                    progress(f'Training {MODELS[model]} on CPU…', 2 * i, total)
+                if model != 'tree' and scaler is None:
                     scaler = StandardScaler(copy=False)
                     train = scaler.fit_transform(train)
                     test = scaler.transform(test)
                 if model == 'rbf':
-                    estimator = (SVC(kernel='precomputed', C=100) if classification
-                                 else SVR(kernel='precomputed', C=100, epsilon=2))
-                elif model == 'lasso':
-                    estimator = Lasso(alpha=0.2, max_iter=2000, tol=0.001)
-                elif classification:
-                    estimator = RidgeClassifier(alpha=100, solver='lsqr')
+                    gamma = 1 / max(1, np.count_nonzero(scaler.var_))
+                    estimator.fit(rbf_kernel(train, train, gamma), y_train)
                 else:
-                    estimator = Ridge(alpha=100 if model == 'ridge' else 0, solver='lsqr')
-
-            if model == 'rbf':
-                gamma = 1 / max(1, np.count_nonzero(scaler.var_))
-                estimator.fit(rbf_kernel(train, train, gamma), y_train)
-            else:
-                estimator.fit(train, y_train)
-            if progress:
-                progress(f'Testing {MODELS[model]}…', 2 * i + 1, total)
-            predictions[model] = estimator.predict(rbf_kernel(test, train, gamma) if model == 'rbf' else test)
+                    estimator.fit(train, y_train)
+                if progress:
+                    progress(f'Testing {MODELS[model]}…', 2 * i + 1, total)
+                predictions[model] = estimator.predict(rbf_kernel(test, train, gamma) if model == 'rbf' else test)
+    finally:
+        if backend is not None:
+            del accelerator
+            backend.release_cache()
     return predictions
 
 
@@ -132,7 +173,8 @@ def target_groups(rows, definition, selected):
                  indices=[row['index'] for row in rows if row['index'] not in included])]
 
 
-def evaluate(metadata, maps, *, target, mode, models, train_percent, selected_group=None, threads=2, progress=None):
+def evaluate(metadata, maps, *, target, mode, models, train_percent, selected_group=None,
+             threads=2, progress=None, device='auto'):
     definitions = {definition['key']: definition for definition in metadata['attributes']}
     if not isinstance(target, str) or target not in definitions or target == 'stimulus':
         raise ValueError('Choose a grouping label as a prediction target.')
@@ -164,7 +206,8 @@ def evaluate(metadata, maps, *, target, mode, models, train_percent, selected_gr
     y = strata if classification else np.asarray([
         row[numeric_field] if numeric_field else row['attributes'][target] for row in rows], dtype=float)
     actual = y[test]
-    predictions = fit_models(models, maps[train], maps[test], y[train], classification, threads, progress)
+    predictions = fit_models(models, maps[train], maps[test], y[train], classification, threads, progress,
+                             device=device)
     if progress:
         progress('Scoring results…', 2 * len(models), 2 * len(models) + 1)
     group_masks = [strata[test] == i for i in range(len(groups))]

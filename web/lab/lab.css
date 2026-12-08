@@ -90,6 +90,19 @@ aside .help { margin-top: .6rem; }
 .map-image { display: grid; place-items: center; min-height: 7rem; padding: .25rem; }
 .map-image img { display: block; max-width: 100%; height: auto; }
 .map-image .help { padding: .75rem; }
+.map-grid.is-matrix { display: block; overflow-x: auto; }
+.map-matrix { width: 100%; min-width: calc(7rem + var(--map-columns) * 10.5rem); table-layout: fixed; border-spacing: .45rem; }
+.map-matrix caption, .map-matrix th { color: var(--muted); font-size: .875rem; font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.map-matrix caption { padding: 0 .45rem .15rem; }
+.map-matrix th, .map-matrix td { padding: 0; }
+.map-matrix thead th:first-child { width: 6.5rem; }
+.map-matrix thead th { vertical-align: bottom; }
+.map-matrix tbody th { vertical-align: top; padding-top: .65rem; }
+.map-matrix td { vertical-align: top; }
+.map-matrix .map-card { width: 100%; }
+.map-matrix .map-card:focus-visible { outline-offset: -4px; }
+.map-matrix .map-title { justify-content: flex-end; }
+.map-matrix .map-empty { vertical-align: middle; text-align: center; color: var(--muted); font-size: .8125rem; background: #f3f6f8; border: 1px solid var(--line); border-radius: .65rem; }
 .stimulus-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: .7rem; margin-top: 1rem; }
 .stimulus { min-width: 0; border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; text-decoration: none; color: var(--ink); }
 .stimulus:hover { border-color: #319789; }

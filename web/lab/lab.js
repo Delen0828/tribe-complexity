@@ -8,7 +8,7 @@ const UPLOAD_ID = /^upload-[a-f0-9]{32}$/;
 const PROGRESS_MIME = 'application/x-ndjson';
 const format = new Intl.NumberFormat();
 const imageCount = count => `${format.format(count)} ${count === 1 ? 'image' : 'images'}`;
-let report, analysis, selectedGroup, galleryAxis, gallery = [], shown = 0;
+let report, selectedCell, galleryAxes, gallery = [], shown = 0;
 let mode = 'example', dataset = 'massvis', uploadId, uploadBusy = false;
 let reportRequest, analysisRequest;
 let evaluationRequest, evaluationTarget;
@@ -95,13 +95,11 @@ async function loadDataset(id) {
   dataset = id;
   setURL(id);
   report = null;
-  selectedGroup = undefined;
+  selectedCell = undefined;
   evaluationTarget = null;
   clearEvaluation();
   el('evaluation-panel').hidden = true;
-  el('maps').replaceChildren();
-  el('scale').hidden = true;
-  el('stimuli-panel').hidden = true;
+  clearAnalysisResults();
   el('analysis-controls').hidden = true;
   el('results-description').hidden = true;
   showStatus('analysis-status', '');
@@ -115,10 +113,14 @@ async function loadDataset(id) {
     });
     if (controller.signal.aborted) return;
     report = loaded;
-    el('group').replaceChildren(...report.attributes.map(attribute => new Option(attribute.label, attribute.key)));
+    const axisOptions = () => report.attributes.map(({label, key}) => new Option(label, key));
+    el('x-axis').replaceChildren(...axisOptions());
+    el('y-axis').replaceChildren(new Option('None', ''), ...axisOptions());
+    updateYAxis();
     el('analysis-controls').hidden = false;
     el('results-description').textContent = `${report.title} · ${imageCount(report.count)}` +
-      (report.complete ? '' : ` of ${format.format(report.selected_count)} simulated`);
+      (report.complete ? '' : ` of ${format.format(report.selected_count)} simulated`) +
+      (report.resize_mode ? ` · TRIBE ${report.resize_mode} responses` : '');
     el('results-description').hidden = false;
     showStatus('dataset-status', '');
   } catch (error) {
@@ -129,90 +131,165 @@ async function loadDataset(id) {
   if (!controller.signal.aborted && report) await refreshAnalysis();
 }
 
+function updateYAxis() {
+  const x = el('x-axis').value;
+  const y = el('y-axis');
+  if (y.value === x) y.value = '';
+  for (const option of y.options) option.disabled = option.value === x;
+}
+
+function clearAnalysisResults() {
+  const maps = el('maps');
+  maps.replaceChildren();
+  maps.classList.remove('is-matrix');
+  maps.removeAttribute('tabindex');
+  el('scale').hidden = true;
+  el('stimuli-panel').hidden = true;
+}
+
 async function refreshAnalysis() {
   analysisRequest?.abort();
   const controller = new AbortController();
   analysisRequest = controller;
-  const query = {dataset, x: el('group').value, statistic: el('statistic').value};
-  el('maps').replaceChildren();
-  el('scale').hidden = true;
+  const query = {dataset, x: el('x-axis').value, y: el('y-axis').value, statistic: el('statistic').value};
+  clearAnalysisResults();
   showStatus('analysis-status', 'Grouping responses…');
   try {
     const result = await request('/api/analysis?' + new URLSearchParams(query), {signal: controller.signal});
     if (controller.signal.aborted) return;
-    analysis = result;
-    renderMaps(query);
+    renderMaps(result, query);
     showStatus('analysis-status', '');
   } catch (error) {
-    if (error.name !== 'AbortError') showStatus('analysis-status', error.message, true);
+    if (!controller.signal.aborted) showStatus('analysis-status', error.message, true);
   }
 }
 
-function renderMaps(query) {
-  const views = el('views').value;
-  const groups = analysis.axes.x.filter(group => group.indices.length);
-  for (const group of groups) {
-    const card = document.createElement('button');
-    card.className = 'map-card';
-    card.type = 'button';
-    card.dataset.group = group.value;
-    card.setAttribute('aria-controls', 'stimuli-panel');
+const cellKey = ({x, y}) => JSON.stringify([x, y]);
 
-    const heading = document.createElement('span');
-    heading.className = 'map-title';
+function axisHeading(row, label, scope) {
+  const heading = document.createElement('th');
+  heading.scope = scope;
+  heading.textContent = label;
+  row.append(heading);
+}
+
+function mapMatrix(maps, columns) {
+  maps.classList.add('is-matrix');
+  maps.tabIndex = 0;
+  const table = document.createElement('table');
+  table.className = 'map-matrix';
+  table.style.setProperty('--map-columns', columns.length);
+  table.createCaption().textContent = `X · ${el('x-axis').selectedOptions[0].textContent}`;
+  const heading = table.createTHead().insertRow();
+  axisHeading(heading, `Y · ${el('y-axis').selectedOptions[0].textContent}`, 'col');
+  for (const column of columns) axisHeading(heading, column.label, 'col');
+  maps.append(table);
+  return table.createTBody();
+}
+
+function mapCard(cell, label, query, id) {
+  const card = document.createElement('button');
+  card.className = 'map-card';
+  card.type = 'button';
+  card.dataset.cell = cellKey(cell);
+  card.setAttribute('aria-controls', 'stimuli-panel');
+  card.setAttribute('aria-label', `${label}, ${imageCount(cell.count)}`);
+
+  const heading = document.createElement('span');
+  heading.className = 'map-title';
+  if (!query.y) {
     const title = document.createElement('strong');
-    title.textContent = group.label;
-    const count = document.createElement('span');
-    count.className = 'map-count';
-    count.textContent = imageCount(group.indices.length);
-    heading.append(title, count);
-
-    const preview = document.createElement('span');
-    preview.className = 'map-image';
-    const image = document.createElement('img');
-    image.alt = `Simulated cortical response for ${group.label}`;
-    image.width = views === 'inferior' ? 285 : 570;
-    image.height = {inferior: 257, four: 513, all: 770}[views];
-    image.loading = 'lazy';
-    const params = new URLSearchParams({...query, id: analysis.id, x_axis: query.x, x: group.value, views});
-    image.src = '/api/map?' + params;
-    image.addEventListener('error', () => {
-      const error = document.createElement('span');
-      error.className = 'help error';
-      error.textContent = 'Brain map unavailable';
-      preview.replaceChildren(error);
-    });
-    preview.append(image);
-    card.append(heading, preview);
-    card.addEventListener('click', () => selectGroup(group, query.x));
-    el('maps').append(card);
+    title.textContent = label;
+    heading.append(title);
   }
-  const limit = analysis.limit.toPrecision(3);
-  el('scale-low').textContent = '−' + limit;
-  el('scale-high').textContent = '+' + limit;
-  el('scale').hidden = false;
-  selectGroup(groups.find(group => group.value === selectedGroup) || groups[0], query.x);
+  const count = document.createElement('span');
+  count.className = 'map-count';
+  count.textContent = imageCount(cell.count);
+  heading.append(count);
+
+  const preview = document.createElement('span');
+  preview.className = 'map-image';
+  const image = document.createElement('img');
+  image.alt = `Simulated cortical response for ${label}`;
+  const views = el('views').value;
+  image.width = views === 'inferior' ? 285 : 570;
+  image.height = {inferior: 257, four: 513, all: 770}[views];
+  image.loading = 'lazy';
+  const params = new URLSearchParams({
+    ...query, id, x_axis: query.x, y_axis: query.y, x: cell.x, y: cell.y, views,
+  });
+  image.src = '/api/map?' + params;
+  image.addEventListener('error', () => {
+    const error = document.createElement('span');
+    error.className = 'help error';
+    error.textContent = 'Brain map unavailable';
+    preview.replaceChildren(error);
+  });
+  preview.append(image);
+  card.append(heading, preview);
+  return card;
 }
 
-function selectGroup(group, axis) {
-  selectedGroup = group.value;
-  for (const button of el('maps').querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', String(button.dataset.group === String(selectedGroup)));
+function renderMaps({id, axes, cells, limit}, query) {
+  const maps = el('maps');
+  const matrix = query.y ? mapMatrix(maps, axes.x) : null;
+  const populated = cells.filter(cell => cell.count);
+  const matchingX = populated.filter(cell => cell.x === selectedCell?.x);
+  const active = matchingX.find(cell => cell.y === selectedCell.y) || matchingX[0] || populated[0];
+  const byKey = new Map(cells.map(cell => [cellKey(cell), cell]));
+  let selectActive;
+
+  for (const yGroup of axes.y) {
+    const row = matrix?.insertRow();
+    if (row) axisHeading(row, yGroup.label, 'row');
+    for (const xGroup of axes.x) {
+      const cell = byKey.get(cellKey({x: xGroup.value, y: yGroup.value}));
+      if (!row && !cell.count) continue;
+      const slot = row ? row.insertCell() : maps;
+      if (!cell.count) {
+        slot.className = 'map-empty';
+        slot.textContent = 'No images';
+        continue;
+      }
+      const label = row ? `${xGroup.label} × ${yGroup.label}` : xGroup.label;
+      const card = mapCard(cell, label, query, id);
+      const select = () => selectCell(cell, label, xGroup.label, query);
+      card.addEventListener('click', select);
+      slot.append(card);
+      if (cell === active) selectActive = select;
+    }
   }
-  const members = new Set(group.indices);
-  galleryAxis = axis;
+  el('scale-low').textContent = '−' + limit.toPrecision(3);
+  el('scale-high').textContent = '+' + limit.toPrecision(3);
+  el('scale').hidden = false;
+  selectActive();
+}
+
+function selectCell(cell, label, xLabel, query) {
+  selectedCell = cell;
+  const key = cellKey(cell);
+  for (const button of el('maps').querySelectorAll('.map-card')) {
+    button.setAttribute('aria-pressed', String(button.dataset.cell === key));
+  }
+  const members = new Set(cell.indices);
+  galleryAxes = [query.x, query.y];
   gallery = report.rows.filter(row => members.has(row.index));
   shown = 0;
-  el('stimuli-heading').textContent = `"${group.label}" stimuli`;
+  el('stimuli-heading').textContent = `"${label}" stimuli`;
   el('stimuli-panel').hidden = false;
   el('stimuli').replaceChildren();
   renderStimuli();
-  updateEvaluation(group.label);
+  updateEvaluation(xLabel);
 }
 
 function renderStimuli() {
   const end = Math.min(shown + 18, gallery.length);
-  const ivc = galleryAxis === 'ivc';
+  const scores = [];
+  if (galleryAxes.includes('ivc')) scores.push(['ivc_score', 'IVC score (pad)', 3, '']);
+  if (galleryAxes.includes('ivc_fit')) scores.push(['ivc_fit_score', 'IVC score (fit)', 3, '']);
+  if (!scores.length || galleryAxes.includes('complexity')) {
+    scores.push(['score', 'Complexity rating', 1, ' / 100']);
+  }
   for (const row of gallery.slice(shown, end)) {
     const link = document.createElement('a');
     link.href = row.image;
@@ -226,11 +303,11 @@ function renderStimuli() {
     const label = document.createElement('strong');
     label.textContent = row.filename;
     link.append(image, label);
-    const value = ivc ? row.ivc_score : row.score;
-    if (Number.isFinite(value)) {
+    for (const [field, name, precision, suffix] of scores) {
+      const value = row[field];
+      if (!Number.isFinite(value)) continue;
       const score = document.createElement('small');
-      score.textContent = ivc ? `IVC score ${value.toFixed(3)}`
-        : `Complexity rating ${value.toFixed(1)} / 100`;
+      score.textContent = `${name} ${value.toFixed(precision)}${suffix}`;
       link.append(score);
     }
     el('stimuli').append(link);
@@ -266,10 +343,10 @@ function updateModelOptions() {
 }
 
 function updateEvaluation(groupLabel) {
-  const key = el('group').value;
+  const key = el('x-axis').value;
   const definition = report.attributes.find(attribute => attribute.key === key);
   const membership = definition.kind === 'membership';
-  const nextTarget = JSON.stringify([key, membership ? selectedGroup : null]);
+  const nextTarget = JSON.stringify([key, membership ? selectedCell.x : null]);
   if (nextTarget !== evaluationTarget) clearEvaluation();
   evaluationTarget = nextTarget;
   el('evaluation-panel').hidden = key === 'stimulus';
@@ -284,7 +361,7 @@ function updateEvaluation(groupLabel) {
 
 function highlightGroupPerformance() {
   for (const row of el('performance-tables').querySelectorAll('tr[data-group]')) {
-    row.classList.toggle('is-selected', row.dataset.group === JSON.stringify(selectedGroup));
+    row.classList.toggle('is-selected', row.dataset.group === JSON.stringify(selectedCell?.x));
   }
 }
 
@@ -363,9 +440,9 @@ el('evaluation-form').addEventListener('submit', async event => {
         if (!controller.signal.aborted) showProgress('evaluation', progress);
       },
       body: JSON.stringify({
-        dataset, target: el('group').value, mode: el('prediction-mode').value,
+        dataset, target: el('x-axis').value, mode: el('prediction-mode').value,
         models, train_percent: el('train-percent').valueAsNumber,
-        selected_group: selectedGroup,
+        selected_group: selectedCell.x,
       }),
     });
     if (controller.signal.aborted) return;
@@ -535,13 +612,15 @@ el('example-mode').addEventListener('click', () => {
   else setURL(dataset);
 });
 el('upload-mode').addEventListener('click', () => setMode('upload'));
-el('group').addEventListener('change', () => {
-  selectedGroup = undefined;
+el('x-axis').addEventListener('change', () => {
+  updateYAxis();
+  selectedCell = undefined;
   evaluationTarget = null;
   clearEvaluation();
   el('evaluation-panel').hidden = true;
   refreshAnalysis();
 });
+el('y-axis').addEventListener('change', refreshAnalysis);
 el('statistic').addEventListener('change', refreshAnalysis);
 el('views').addEventListener('change', refreshAnalysis);
 el('images').addEventListener('change', showFiles);

@@ -48,8 +48,10 @@
           <progress class="panel-progress" id="dataset-progress" aria-label="Dataset loading" hidden></progress>
           <div class="sidebar-controls" id="analysis-controls" hidden>
             <h2>Analysis</h2>
-            <label for="group">Group by</label>
-            <select id="group"></select>
+            <label for="x-axis">X axis (columns)</label>
+            <select id="x-axis"></select>
+            <label for="y-axis">Y axis (rows)</label>
+            <select id="y-axis"></select>
             <label for="statistic">Response</label>
             <select id="statistic">
               <option value="mean">Group mean</option>
@@ -119,7 +121,7 @@
             </div>
           </div>
           <p id="analysis-status" class="help" role="status"></p>
-          <div id="maps" class="map-grid"></div>
+          <div id="maps" class="map-grid" role="region" aria-label="Brain response maps"></div>
         </section>
         <section id="stimuli-panel" class="panel stimuli-panel" aria-labelledby="stimuli-heading" hidden>
           <div class="panel-heading">

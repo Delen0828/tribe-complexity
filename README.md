@@ -1,6 +1,6 @@
 # SimuBrain
 
-Explore simulated whole-brain fMRI responses to images. MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose a human annotation or **IVC complexity** to compare group means or differences from the dataset mean.
+Explore simulated whole-brain fMRI responses to images. MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose a grouping variable on the **X axis** and optionally another on the **Y axis**. Each cell shows the group mean or difference from the dataset mean for that combination. Select a cell to browse its images.
 
 ## Start the lab
 
@@ -19,11 +19,27 @@ The lab finds MASSVIS in `run/tribe/outputs/` or in the downloaded archive's `as
 
 ## IVC complexity
 
-Select **IVC complexity** under **Group by**. The lab ranks the full MASSVIS selection by score and groups it into Low, Mid and High thirds, just as it does for perceived complexity. **Numeric value** uses the continuous IVC score.
+Select **IVC complexity (pad)** or **IVC complexity (fit)** on either axis. The lab ranks the full MASSVIS selection separately for each score and groups it into Low, Mid and High thirds. With an IVC option on the X axis, **Numeric value** uses that option's continuous score. The bundled MASSVIS brain maps use the saved pad-mode TRIBE responses.
 
-The calculation uses four entropy and seven PNG compression features with the authors' original training coefficients. To preserve the full charts at the paper's external validation resolution, the calculation fits each image proportionally onto a white 375 × 375 canvas. It encodes PNGs with Pillow, whose byte counts can differ from MATLAB's. [Zhou et al., Neural dissociation between computational and subjective image complexity](https://doi.org/10.1037/aca0000605)
+The calculation uses four entropy and seven PNG compression features with the authors' original training coefficients. Both modes use a 375 × 375 image. **Pad** preserves the aspect ratio and fills the margins with white. **Fit** stretches the image to 1:1 and fills the square with the chart. Pillow's PNG byte counts can differ from MATLAB's. [Zhou et al., Neural dissociation between computational and subjective image complexity](https://doi.org/10.1037/aca0000605)
 
-The lab reads the bundled `asset/data/massvis/annotations/output/ivc.csv`. To regenerate the scores from the verified MASSVIS images or cached inputs, run `python -m web.ivc` in the lab environment.
+Run `python -m web.ivc --mode pad` to write `asset/data/massvis/annotations/output/ivc.csv` or `python -m web.ivc --mode fit` to write `ivc_fit.csv` beside it. Both commands use the verified MASSVIS images or cached inputs.
+
+## Prepare MASSVIS for TRIBE v2
+
+In an environment with the encoder dependencies, run `PYTHONPATH=src python -m web.prepare_massvis --mode fit`. The preparation command writes the clips and a portable manifest under `run/tribe/prepared/massvis_fit/`. Fit fills the encoder's 256 × 256 center crop with the stretched chart. The encoded video retains the 18-pixel rim that the model crops away. Both TRIBE preparation and IVC use the first frame of animated MASSVIS images. Use `--mode pad` for the proportional version in `massvis_pad/`.
+
+For later inference, copy `prepared.json` and its `videos/` directory together to the server. From the repository root on the server, run the prepared bundle with the installed encoder.
+
+```sh
+PYTHONPATH=src python - <<'PY'
+from stimulus_brain import simulate
+
+simulate('run/tribe/prepared/massvis_fit/prepared.json', prepared=True,
+         output_dir='run/tribe/outputs/massvis_fit', device='cuda',
+         hub_cache='run/tribe/cache/huggingface/hub')
+PY
+```
 
 ## Ridge interpretability
 
@@ -35,7 +51,7 @@ Run the numerical test with `python -m unittest web.test_interpret_ridge`. With 
 
 ## Predict labels from fMRI
 
-Pick a label in **Group by**, then check the models you want to compare and choose a training percentage in **Predict from fMRI**. **Train and test** uses the same training and test images for all selected models. The overall table shows one column per model. Expand a model's **by group** section for its scores on each group. Models use the 20,484 vertex values at stimulus onset for each image. Exact duplicate images stay in the same partition. The lab shows the actual train/test counts after splitting.
+Pick the prediction target on the **X axis**, then check the models you want to compare and choose a training percentage in **Predict from fMRI**. **Train and test** uses the same training and test images for all selected models. The overall table shows one column per model. Expand a model's **by group** section for its scores on each group. Models use the 20,484 vertex values at stimulus onset for each image. Exact duplicate images stay in the same partition. The lab shows the actual train/test counts after splitting.
 
 Ridge, RBF SVM, and decision trees can predict group labels or numeric values. For numeric labels, **Numeric value** also offers linear regression and Lasso. Classification reports accuracy, macro F1, and precision, recall, and F1 by group. Numeric prediction reports MAE, RMSE, and R², with errors by group. The classification baseline always predicts the most common training class. The numeric baseline always predicts the mean training value. For uploads, selecting a group lets the model predict membership in that group when both classes have sufficient examples.
 

@@ -32,6 +32,7 @@ __pycache__/
 !/web/ivc.py
 !/web/lab.py
 !/web/massvis.py
+!/web/prepare_massvis.py
 !/web/server.py
 !/web/interpret_ridge.py
 !/web/render_interpretability.py

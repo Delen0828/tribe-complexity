@@ -3,14 +3,16 @@ from contextlib import ExitStack
 import csv
 from dataclasses import dataclass
 from hashlib import sha256 as text_hash
+import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
 from filelock import FileLock
 import numpy as np
 
-from ._encoder import PROTOCOL, TribeEncoder, encoder_identity, prepare_image
+from ._encoder import RESIZE_MODES, TribeEncoder, encoder_identity, image_protocol, prepare_image
 from ._io import atomic_output, read_json, sha256, write_json
 
 SURFACE = {
@@ -26,6 +28,7 @@ SURFACE = {
 SAMPLE_TIMES = np.array([0.0, 1.0, 2.0])
 RESPONSE_FORMAT = "stimulus-brain/responses-v1"
 MANIFEST_NAME = "responses.json"
+PREPARED_FORMAT = "stimulus-brain/prepared-images-v1"
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,7 @@ class Stimulus:
     id: str
     row: int
     path: Path
+    preparation: dict | None = None
 
     def location(self):
         return f"row {self.row} (stimulus_id {self.id!r})"
@@ -78,6 +82,40 @@ def load_stimuli(manifest):
     return entries
 
 
+def load_prepared_stimuli(manifest):
+    manifest = Path(manifest).resolve()
+    bundle = read_json(manifest)
+    resize_mode = bundle.get("resize_mode")
+    records = bundle.get("stimuli")
+    if (bundle.get("format") != PREPARED_FORMAT or resize_mode not in RESIZE_MODES
+            or bundle.get("protocol") != image_protocol(resize_mode)
+            or not isinstance(records, list) or not records):
+        raise ValueError("Invalid prepared stimulus manifest")
+    stimuli, source_hashes = [], {}
+    for row, record in enumerate(records, start=1):
+        if not isinstance(record, dict) or not isinstance(record.get("preparation"), dict):
+            raise ValueError(f"Invalid prepared stimulus at record {row}")
+        stimulus_id, filename, source_hash = (record.get(key) for key in
+                                                ("stimulus_id", "file", "source_sha256"))
+        preparation = record["preparation"]
+        video_hash = preparation.get("prepared_video_sha256")
+        if not all(isinstance(value, str) for value in (stimulus_id, filename, source_hash, video_hash)):
+            raise ValueError(f"Invalid prepared stimulus at record {row}")
+        filename = Path(filename)
+        path = (manifest.parent / filename).resolve()
+        if (not stimulus_id or stimulus_id.strip() != stimulus_id
+                or any(ord(char) < 32 for char in stimulus_id) or stimulus_id in source_hashes
+                or filename.is_absolute() or filename.suffix != ".mp4"
+                or not path.is_relative_to(manifest.parent) or not path.is_file()
+                or not re.fullmatch(r"[0-9a-f]{64}", source_hash)
+                or not re.fullmatch(r"[0-9a-f]{64}", video_hash)):
+            raise ValueError(f"Invalid prepared stimulus at record {row}")
+        stimuli.append(Stimulus(stimulus_id, row, path, preparation))
+        source_hashes[stimulus_id] = source_hash
+    manifest_hash = text_hash(json.dumps(bundle, sort_keys=True).encode("utf-8")).hexdigest()
+    return stimuli, source_hashes, resize_mode, manifest_hash
+
+
 def response_name(stimulus_id):
     return text_hash(stimulus_id.encode("utf-8")).hexdigest() + ".npz"
 
@@ -112,7 +150,8 @@ def load_response_run(path):
     if run.get("surface") != SURFACE:
         raise ValueError("Incompatible response surface: expected average-subject fsaverage5 in L/R order with the full medial wall")
     identity = run.get("encoding")
-    if not isinstance(identity, dict) or identity.get("protocol") != PROTOCOL:
+    if (not isinstance(identity, dict)
+            or identity.get("protocol") not in [image_protocol(mode) for mode in RESIZE_MODES]):
         raise ValueError("Unsupported encoding protocol or timing metadata")
     expected = run.get("expected_ids")
     rows = run.get("responses")
@@ -126,14 +165,22 @@ def load_response_run(path):
 
 
 def simulate(manifest, *, encoder="tribev2", output_dir, device="cpu", cpu_threads=2,
-             hub_cache=None, feature_cache=None):
-    """Encode the manifest's still images and return the path to responses.json."""
+             hub_cache=None, feature_cache=None, resize_mode=None, prepared=False):
+    """Encode still images from a CSV or prepared clips from a JSON manifest."""
     if encoder != "tribev2":
         raise ValueError(f"Unknown encoder {encoder!r}. Use tribev2.")
     manifest = Path(manifest).resolve()
-    stimuli = load_stimuli(manifest)
-    checksums = {item.id: sha256(item.path) for item in stimuli}
-    identity = encoder_identity(device, cpu_threads)
+    if prepared:
+        stimuli, checksums, mode, manifest_hash = load_prepared_stimuli(manifest)
+        if resize_mode is not None and resize_mode != mode:
+            raise ValueError("Resize mode differs from the prepared stimulus manifest")
+    else:
+        stimuli = load_stimuli(manifest)
+        checksums = {item.id: sha256(item.path) for item in stimuli}
+        mode = "pad" if resize_mode is None else resize_mode
+    identity = encoder_identity(device, cpu_threads, resize_mode=mode)
+    if prepared:
+        identity["prepared_manifest_sha256"] = manifest_hash
     directory = Path(output_dir).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / MANIFEST_NAME
@@ -165,12 +212,19 @@ def simulate(manifest, *, encoder="tribev2", output_dir, device="cpu", cpu_threa
             started = perf_counter()
             filename = response_name(item.id)
             try:
-                # Unique transient media paths also keep upstream feature-cache keys independent.
-                with TemporaryDirectory(prefix="stimulus-brain-") as temporary:
-                    video = Path(temporary) / "stimulus.mp4"
-                    prepared = prepare_image(item.path, video)
-                    if sha256(item.path) != checksums[item.id]:
-                        raise ValueError("source changed during preparation")
+                with ExitStack() as media:
+                    if item.preparation is None:
+                        # Transient media paths keep upstream feature-cache keys independent.
+                        temporary = media.enter_context(TemporaryDirectory(prefix="stimulus-brain-"))
+                        video = Path(temporary) / "stimulus.mp4"
+                        preparation = prepare_image(item.path, video, resize_mode=mode)
+                        if sha256(item.path) != checksums[item.id]:
+                            raise ValueError("source changed during preparation")
+                    else:
+                        video = item.path
+                        preparation = item.preparation
+                        if sha256(video) != preparation["prepared_video_sha256"]:
+                            raise ValueError("prepared video SHA-256 mismatch")
                     if model is None:
                         features = (Path(feature_cache).resolve() if feature_cache
                                     else Path(cleanup.enter_context(TemporaryDirectory(prefix="stimulus-brain-features-"))))
@@ -181,7 +235,7 @@ def simulate(manifest, *, encoder="tribev2", output_dir, device="cpu", cpu_threa
                     np.savez_compressed(handle, signal=values, times_seconds=times)
                 records[item.id] = {
                     "stimulus_id": item.id, "file": filename,
-                    "sha256": sha256(directory / filename), "preparation": prepared,
+                    "sha256": sha256(directory / filename), "preparation": preparation,
                     "elapsed_seconds": perf_counter() - started,
                 }
                 write_json(path, run)

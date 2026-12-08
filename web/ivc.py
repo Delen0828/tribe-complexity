@@ -13,8 +13,10 @@ import numpy as np
 from PIL import Image, ImageOps
 from scipy.ndimage import convolve1d
 
-from stimulus_brain._io import atomic_output, read_json, sha256
-from web.massvis import IVC_PATH, SELECTION_PATH, cached_predictions, massvis_outputs
+from stimulus_brain._encoder import RESIZE_MODES
+from stimulus_brain._io import atomic_output, read_json
+from web.massvis import (IVC_FIT_PATH, IVC_PATH, SELECTION_PATH, cached_image_sources,
+                         massvis_outputs, verified_image_source)
 
 CANVAS_SIZE = (375, 375)
 GRAY_WEIGHTS = (0.298936, 0.587043, 0.114021)
@@ -25,12 +27,17 @@ WEIGHTS = (-5.850e-2, 9.793e-2, 3.034e-1, 3.332e-1,
 INTERCEPT = -5.140
 
 
-def rgb_canvas(source):
+def rgb_canvas(source, mode='pad'):
     with Image.open(source) as image:
         rgba = image.convert('RGBA')
     white = Image.new('RGBA', rgba.size, 'white')
     white.alpha_composite(rgba)
-    fitted = ImageOps.contain(white.convert('RGB'), CANVAS_SIZE, Image.Resampling.LANCZOS)
+    rgb = white.convert('RGB')
+    if mode == 'fit':
+        return rgb.resize(CANVAS_SIZE, Image.Resampling.LANCZOS)
+    if mode != 'pad':
+        raise ValueError(f'Unknown image resize mode {mode!r}. Use pad or fit.')
+    fitted = ImageOps.contain(rgb, CANVAS_SIZE, Image.Resampling.LANCZOS)
     canvas = Image.new('RGB', CANVAS_SIZE, 'white')
     canvas.paste(fitted, tuple((size - fitted_size) // 2
                               for size, fitted_size in zip(CANVAS_SIZE, fitted.size)))
@@ -90,45 +97,40 @@ def features(image):
     return (*entropies, *(minimum_png_bytes(variant) for variant in variants))
 
 
-def score_row(row, *, root, cached_inputs):
-    index, digest = row['index'], row['sha256']
-    original = (root / row['image_path'], digest)
-    # Cached inputs can supply the verified source even when the raw dataset is absent.
-    # This also uses the verified recovered image when the original could not be decoded.
-    candidates = (cached_inputs[index], original) if index in cached_inputs else (original,)
-    for path, expected in candidates:
-        if path.is_file() and sha256(path) == expected:
-            score = INTERCEPT + np.dot(WEIGHTS, features(rgb_canvas(path)))
-            return index, digest, float(score)
-    raise ValueError(f'No verified image for MASSVIS image {index}: {row["filename"]}')
+def score_row(row, *, root, cached_inputs, mode='pad'):
+    path, _ = verified_image_source(root, row, cached_inputs)
+    score = INTERCEPT + np.dot(WEIGHTS, features(rgb_canvas(path, mode)))
+    return row['index'], row['sha256'], float(score)
 
 
-def build(root, workers):
+def build(root, workers, mode='pad'):
+    if mode not in RESIZE_MODES:
+        raise ValueError(f'Unknown image resize mode {mode!r}. Use pad or fit.')
     outputs = massvis_outputs(root)
     if outputs is None:
         raise FileNotFoundError('Set up the MASSVIS selection as described in README.md.')
     population = read_json(outputs / SELECTION_PATH)['rows']
-    cached_inputs = {row['index']: (image, row['sha256'])
-                     for row, _, _, image in cached_predictions(outputs, population)}
-    score = partial(score_row, root=root, cached_inputs=cached_inputs)
-    path = root / IVC_PATH
+    cached_inputs = cached_image_sources(outputs, population)
+    score = partial(score_row, root=root, cached_inputs=cached_inputs, mode=mode)
+    path = root / (IVC_FIT_PATH if mode == 'fit' else IVC_PATH)
     with atomic_output(path) as handle, ThreadPoolExecutor(max_workers=workers) as pool:
         writer = csv.writer(handle, lineterminator='\n')
         writer.writerow(('index', 'source_sha256', 'ivc_score'))
         for count, result in enumerate(pool.map(score, population), start=1):
             writer.writerow(result)
             if count % 250 == 0 or count == len(population):
-                print(f'Scored {count:,}/{len(population):,} MASSVIS images', flush=True)
+                print(f'Scored {count:,}/{len(population):,} MASSVIS images ({mode})', flush=True)
     print(path)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=RESIZE_MODES, default='pad')
     parser.add_argument('--workers', type=int, default=min(6, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.workers < 1:
         parser.error('--workers must be positive')
-    build(Path(__file__).resolve().parents[1], args.workers)
+    build(Path(__file__).resolve().parents[1], args.workers, args.mode)
 
 
 if __name__ == '__main__':

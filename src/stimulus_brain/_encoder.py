@@ -4,6 +4,7 @@ from importlib import metadata
 import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 from threading import Lock
 
 import numpy as np
@@ -46,6 +47,7 @@ PROTOCOL = {
     "inference_timestamp_shift_seconds": 0.0,
     "time_reference": "stimulus onset",
 }
+RESIZE_MODES = ("pad", "fit")
 _POOL_LOCK = Lock()
 
 
@@ -77,17 +79,29 @@ def _model_assets(hub_cache):
     return locations
 
 
-def prepare_image(source, video):
-    from moviepy import ImageClip
+def image_protocol(resize_mode):
+    if resize_mode == "pad":
+        return PROTOCOL
+    if resize_mode == "fit":
+        return dict(PROTOCOL, name="paper_3s_t0_bt709_center256_fit_v1", resize_mode="fit")
+    raise ValueError(f"Unknown image resize mode {resize_mode!r}. Use pad or fit.")
+
+
+def prepare_image(source, video, *, resize_mode="pad", use_first_frame=False):
     from PIL import Image
 
+    image_protocol(resize_mode)
     # The outer 18 pixels on each edge are cropped by the pretrained processor.
     with Image.open(source) as source_image:
-        if getattr(source_image, "n_frames", 1) != 1:
+        animated = getattr(source_image, "n_frames", 1) != 1
+        if animated and not use_first_frame:
             raise ValueError("This protocol requires a still image. The media is animated.")
         original_size = source_image.size
-        scale = 256 / max(original_size)
-        size = tuple(max(1, min(256, round(value * scale))) for value in original_size)
+        if resize_mode == "fit":
+            size = (256, 256)
+        else:
+            scale = 256 / max(original_size)
+            size = tuple(max(1, min(256, round(value * scale))) for value in original_size)
         composite = Image.new("RGBA", original_size, (255, 255, 255, 255))
         composite.alpha_composite(source_image.convert("RGBA"))
         stimulus = composite.convert("RGB").resize(size, Image.Resampling.LANCZOS)
@@ -95,7 +109,25 @@ def prepare_image(source, video):
     left, top = ((292 - value) // 2 for value in size)
     canvas = Image.new("RGB", (292, 292), "white")
     canvas.paste(stimulus, (left, top))
-    with ImageClip(np.asarray(canvas)).with_duration(3) as clip:
+    if resize_mode == "fit":
+        repeat_encoded_frame(canvas, video)
+    else:
+        write_static_clip(canvas, video, duration=3)
+    preparation = {
+        "original_size_pixels": list(original_size),
+        "image_box": [left, top, left + size[0], top + size[1]],
+        "encoder_crop_box": [18, 18, 274, 274],
+        "prepared_video_sha256": sha256(video),
+    }
+    if animated:
+        preparation["source_frame"] = 0
+    return preparation
+
+
+def write_static_clip(canvas, video, *, duration):
+    from moviepy import ImageClip
+
+    with ImageClip(np.asarray(canvas)).with_duration(duration) as clip:
         clip.write_videofile(
             str(video), fps=16, codec="libx264", audio=False, threads=1, logger=None,
             ffmpeg_params=[
@@ -107,12 +139,18 @@ def prepare_image(source, video):
                 "-movflags", "+faststart",
             ],
         )
-    return {
-        "original_size_pixels": list(original_size),
-        "image_box": [left, top, left + size[0], top + size[1]],
-        "encoder_crop_box": [18, 18, 274, 274],
-        "prepared_video_sha256": sha256(video),
-    }
+
+
+def repeat_encoded_frame(canvas, video):
+    """Reuse a single H.264 intra frame for the 48 identical frames of a fit clip."""
+    import subprocess
+    from moviepy.config import FFMPEG_BINARY
+
+    with TemporaryDirectory() as temporary:
+        frame = Path(temporary) / "frame.mp4"
+        write_static_clip(canvas, frame, duration=1 / 16)
+        subprocess.run([FFMPEG_BINARY, "-v", "error", "-y", "-stream_loop", "47", "-i", str(frame),
+                        "-c", "copy", "-movflags", "+faststart", str(video)], check=True)
 
 
 def _pooled_forward(model, pixels):
@@ -233,7 +271,8 @@ class TribeEncoder:
         return values, np.asarray([segment.start for segment in segments], dtype=np.float64)
 
 
-def encoder_identity(device, cpu_threads):
+def encoder_identity(device, cpu_threads, *, resize_mode="pad"):
+    protocol = image_protocol(resize_mode)
     _check_install()
     from moviepy.config import FFMPEG_BINARY
     import subprocess
@@ -252,7 +291,7 @@ def encoder_identity(device, cpu_threads):
         "encoder": "tribev2",
         "code_revision": TRIBE_COMMIT,
         "model_assets": MODELS,
-        "protocol": PROTOCOL,
+        "protocol": protocol,
         "runtime": {name: metadata.version(name) for name in packages} | {"ffmpeg": ffmpeg},
         "device": device,
         "precision": "float32",

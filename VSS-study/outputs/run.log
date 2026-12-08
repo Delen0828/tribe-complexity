@@ -1,0 +1,15 @@
+Verifying and reading 5,779 Pad responses and source images
+Verified 1,000/5,779
+Verified 2,000/5,779
+Verified 3,000/5,779
+Verified 4,000/5,779
+Verified 5,000/5,779
+Verified 5,779/5,779
+5,779 eligible images across 5,779 identities
+Fold 1 completed with 4,623 training and 1,156 test images
+Fold 2 completed with 4,623 training and 1,156 test images
+Fold 3 completed with 4,623 training and 1,156 test images
+Fold 4 completed with 4,623 training and 1,156 test images
+Fold 5 completed with 4,624 training and 1,155 test images
+Wrote VSS-study/outputs/results.md
+Repeat run reproduced the fold and prediction CSVs byte for byte

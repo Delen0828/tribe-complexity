@@ -1,0 +1,14 @@
+Loading weights:   0%|          | 0/843 [00:00<?, ?it/s]Loading weights:  87%|████████▋ | 730/843 [00:00<00:00, 7284.19it/s]Loading weights: 100%|██████████| 843/843 [00:00<00:00, 7785.50it/s]
+Embedded 32/5,779 Pad clips
+Embedded 512/5,779 Pad clips
+Embedded 1,024/5,779 Pad clips
+Embedded 1,536/5,779 Pad clips
+Embedded 2,048/5,779 Pad clips
+Embedded 2,560/5,779 Pad clips
+Embedded 3,072/5,779 Pad clips
+Embedded 3,584/5,779 Pad clips
+Embedded 4,096/5,779 Pad clips
+Embedded 4,608/5,779 Pad clips
+Embedded 5,120/5,779 Pad clips
+Embedded 5,632/5,779 Pad clips
+Embedded 5,779/5,779 Pad clips

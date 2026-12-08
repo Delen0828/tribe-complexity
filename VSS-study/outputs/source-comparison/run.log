@@ -1,0 +1,18 @@
+Verifying and reading 5,779 Pad responses and source images
+Verified 1,000/5,779
+Verified 2,000/5,779
+Verified 3,000/5,779
+Verified 4,000/5,779
+Verified 5,000/5,779
+Verified 5,779/5,779
+TRIBE v2 uses 20,484 features for 5,779 images
+MASSVIS metadata uses 33 features for 5,779 images
+V-JEPA 2 uses 1,408 features for 5,779 images
+Fold 1 finished with 1,156 test images for all sources
+Fold 2 finished with 1,156 test images for all sources
+Fold 3 finished with 1,156 test images for all sources
+Fold 4 finished with 1,156 test images for all sources
+Fold 5 finished with 1,155 test images for all sources
+Wrote VSS-study/outputs/source-comparison/results.md
+Independent checks reproduced the fold assignment, cell labels, TRIBE predictions, all MAEs and paired estimates, and every 2,000-draw interval.
+Final report regenerated from the saved predictions with byte-identical MAE and contrast tables.

@@ -1,6 +1,7 @@
 # Local environments and runtime outputs
 /.venv/
 /run/
+/artifact/
 /build/
 /dist/
 /src/*.egg-info/

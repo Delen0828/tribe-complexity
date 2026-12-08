@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prediction comparison · Stimulus Brain Lab</title>
+  <link rel="stylesheet" href="lab.css">
+  <link rel="stylesheet" href="prediction-comparison.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/vega@6.4.0/build/vega.min.js" integrity="sha384-VKdcJr3ZaBIJMbVcopTAI/JEuUkSY6qnwVu9iLuw0DnQ9gQ1JjsfZJhXFQAgNi43" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/vega-lite@6.5.0/build/vega-lite.min.js" integrity="sha384-pV2l7nzmyxZh02knvUH7N8zvtyCYsYiGt+SsE/emG/dFiBI6G0YJZFZ2FzEX72P3" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/vega-embed@7.3.0/build/vega-embed.min.js" integrity="sha384-Muy1QRxYFeNrA1zShc1KtN4OfipkR/61gt+HWqN57c1Zxu3Oe16TsilsruVVjfKL" crossorigin="anonymous"></script>
+  <script type="module" src="prediction-comparison.js"></script>
+</head>
+<body>
+  <main class="comparison">
+    <header class="comparison-header">
+      <a class="text-link" href="./">← Stimulus Brain Lab</a>
+      <h1>Prediction comparison</h1>
+    </header>
+    <p id="load-status" role="status">Loading saved predictions…</p>
+    <div class="explorer" id="explorer" hidden>
+      <aside class="data-pane" aria-labelledby="source-heading">
+        <h2 id="source-heading">Data</h2>
+        <p class="dataset-name">MASSVIS · Held-out Ridge predictions</p>
+        <label for="layout">Rows represent</label>
+        <select id="layout">
+          <option value="source">Image × source</option>
+          <option value="paired">Paired images</option>
+        </select>
+        <h2 id="fields-heading">Fields</h2>
+        <ul id="fields"></ul>
+      </aside>
+      <aside class="encoding-pane" aria-labelledby="encoding-heading">
+        <div class="pane-heading">
+          <h2 id="encoding-heading">Encoding</h2>
+          <button id="clear-encoding" type="button">Clear</button>
+        </div>
+        <div class="shelves" id="position-shelves"></div>
+        <div class="pane-heading marks-heading">
+          <h2 id="marks-heading"><label for="mark">Marks</label></h2>
+          <select id="mark">
+            <option value="auto">Auto</option>
+            <option value="point">Point</option>
+            <option value="bar">Bar</option>
+            <option value="line">Line</option>
+            <option value="tick">Tick</option>
+            <option value="rect">Rect</option>
+            <option value="text">Text</option>
+          </select>
+        </div>
+        <div class="shelves" id="mark-shelves"></div>
+        <div class="any-shelf" id="any-shelf"></div>
+        <section id="filter-panel" aria-labelledby="filter-heading">
+          <div class="pane-heading">
+            <h2 id="filter-heading">Filter</h2>
+            <button id="clear-filters" type="button" hidden>Clear</button>
+          </div>
+          <label for="filter-picker" class="sr-only">Add filter</label>
+          <select id="filter-picker"></select>
+          <div id="filters"></div>
+        </section>
+      </aside>
+      <div class="results">
+        <section class="panel" aria-labelledby="chart-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="chart-heading">Specified view</h2>
+              <p class="help" id="chart-count" role="status"></p>
+            </div>
+            <button id="reset-view" class="secondary" type="button">Compare sources</button>
+          </div>
+          <div class="plot-scroll"><div class="plot" id="chart"></div></div>
+          <p id="chart-note" class="help"></p>
+        </section>
+        <section class="panel" aria-labelledby="data-heading">
+          <div class="panel-heading">
+            <div>
+              <h2 id="data-heading">Prediction comparison table</h2>
+              <p class="help" id="table-count" role="status"></p>
+            </div>
+            <button type="button" id="clear-selection" class="secondary" hidden>Clear chart selection</button>
+          </div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Prediction data">
+            <table class="performance-table comparison-table">
+              <thead><tr id="table-head"></tr></thead>
+              <tbody id="table-body"></tbody>
+            </table>
+          </div>
+          <nav class="pager" aria-label="Prediction table pages">
+            <button class="secondary" id="previous" type="button">Previous</button>
+            <span id="page-number"></span>
+            <button class="secondary" id="next" type="button">Next</button>
+          </nav>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

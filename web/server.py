@@ -2,6 +2,7 @@
 import argparse
 import errno
 from collections import OrderedDict
+import csv
 from functools import partial
 import gzip
 import hashlib
@@ -18,12 +19,14 @@ from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 from web.analysis import aggregate_xy
 from web.evaluation import cuda_backend, evaluate
 from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
-from web.massvis import CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, fit_manifest, load_cached, massvis_outputs
+from web.massvis import CATEGORIES, CACHE_FOLDERS, MASSVIS_PATH, RECOVERED, fit_manifest, load_cached, massvis_outputs
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS_MIME = 'application/x-ndjson'
+COMPARISON_PATH = 'VSS-study/outputs/source-comparison/predictions.csv'
 PUBLIC_ASSETS = re.compile(
-    r'web/lab/(?:index\.html|lab\.(?:css|js)|interpretability\.(?:html|css|js))'
+    r'web/lab/(?:index\.html|lab\.(?:css|js)|(?:interpretability|prediction-comparison)\.(?:html|css|js)'
+    r'|prediction-comparison-chart\.js)'
     rf'|(?:asset/)?{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
     rf'|(?:asset/)?{MASSVIS_PATH}/{RECOVERED}/\d+\.png'
     rf'|{MASSVIS_PATH}/complexity_comparison/ridge_interpretability/(?:(?:pad|fit)/)?(?:report\.json|'
@@ -51,6 +54,24 @@ class Visualizer:
         return [dict(id='massvis', label='MASSVIS (TRIBE pad)', available=available),
                 dict(id='massvis_fit', label='MASSVIS (TRIBE fit)',
                      available=available and fit_manifest(self.root) is not None)]
+
+    def prediction_comparison(self):
+        columns = ('ivc', 'observed_pc', 'tribe_prediction', 'metadata_prediction',
+                   'tribe_absolute_error', 'metadata_absolute_error')
+        with (self.root / COMPARISON_PATH).open(encoding='utf-8', newline='') as file:
+            predictions = []
+            for row in csv.DictReader(file):
+                ivc_cell, pc_cell = row['evaluation_cell'].split(' / ')
+                predictions.append(dict(
+                    image_id=row['image_id'], category=CATEGORIES.get(row['category'], row['category']),
+                    ivc_cell=ivc_cell.removesuffix(' IVC'), pc_cell=pc_cell.removesuffix(' PC'),
+                    group=row['group'] or 'Middle cells', fold=int(row['fold']),
+                    bar='Yes' if row['bar'] == '1' else 'No', map='Yes' if row['map'] == '1' else 'No',
+                    background_color='Yes' if row['background_color'] == '1' else 'No',
+                    multi_panel='Yes' if row['multi_panel'] == '1' else 'No',
+                    **{key: float(row[key]) for key in columns},
+                ))
+            return predictions
 
     def load(self, dataset, progress=None, *, revision=None):
         if dataset in ('massvis', 'massvis_all', 'massvis_fit'):
@@ -290,6 +311,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if url.path == '/api/reports':
                 self.reply(self.visualizer.catalog())
+            elif url.path == '/api/lab/prediction-comparison':
+                self.reply(self.visualizer.prediction_comparison())
             elif url.path == '/api/report':
                 self.reply_operation(partial(self.visualizer.report, query.get('dataset', 'massvis'),
                                              revision=query.get('revision')))

@@ -8,7 +8,7 @@ const UPLOAD_ID = /^upload-[a-f0-9]{32}$/;
 const PROGRESS_MIME = 'application/x-ndjson';
 const format = new Intl.NumberFormat();
 const imageCount = count => `${format.format(count)} ${count === 1 ? 'image' : 'images'}`;
-let report, analysis, selectedGroup, gallery = [], shown = 0;
+let report, analysis, selectedGroup, galleryAxis, gallery = [], shown = 0;
 let mode = 'example', dataset = 'massvis', uploadId, uploadBusy = false;
 let reportRequest, analysisRequest;
 let evaluationRequest, evaluationTarget;
@@ -184,22 +184,23 @@ function renderMaps(query) {
     });
     preview.append(image);
     card.append(heading, preview);
-    card.addEventListener('click', () => selectGroup(group));
+    card.addEventListener('click', () => selectGroup(group, query.x));
     el('maps').append(card);
   }
   const limit = analysis.limit.toPrecision(3);
   el('scale-low').textContent = '−' + limit;
   el('scale-high').textContent = '+' + limit;
   el('scale').hidden = false;
-  selectGroup(groups.find(group => group.value === selectedGroup) || groups[0]);
+  selectGroup(groups.find(group => group.value === selectedGroup) || groups[0], query.x);
 }
 
-function selectGroup(group) {
+function selectGroup(group, axis) {
   selectedGroup = group.value;
   for (const button of el('maps').querySelectorAll('button')) {
     button.setAttribute('aria-pressed', String(button.dataset.group === String(selectedGroup)));
   }
   const members = new Set(group.indices);
+  galleryAxis = axis;
   gallery = report.rows.filter(row => members.has(row.index));
   shown = 0;
   el('stimuli-heading').textContent = `"${group.label}" stimuli`;
@@ -211,6 +212,7 @@ function selectGroup(group) {
 
 function renderStimuli() {
   const end = Math.min(shown + 18, gallery.length);
+  const ivc = galleryAxis === 'ivc';
   for (const row of gallery.slice(shown, end)) {
     const link = document.createElement('a');
     link.href = row.image;
@@ -224,9 +226,11 @@ function renderStimuli() {
     const label = document.createElement('strong');
     label.textContent = row.filename;
     link.append(image, label);
-    if (Number.isFinite(row.score)) {
+    const value = ivc ? row.ivc_score : row.score;
+    if (Number.isFinite(value)) {
       const score = document.createElement('small');
-      score.textContent = `Complexity rating ${row.score.toFixed(1)} / 100`;
+      score.textContent = ivc ? `IVC score ${value.toFixed(3)}`
+        : `Complexity rating ${value.toFixed(1)} / 100`;
       link.append(score);
     }
     el('stimuli').append(link);

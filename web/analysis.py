@@ -4,25 +4,16 @@ from itertools import accumulate, combinations
 
 import numpy as np
 
+TERTILE_LABELS = {'low': 'Low', 'mid': 'Mid', 'high': 'High'}
 
-def complexity_tertiles(rows, attributes, population):
-    """Rank the selected MassVis stimuli into thirds, independent of prediction progress."""
-    if not any(definition['key'] == 'complexity' for definition in attributes):
-        return rows, attributes
-    scores = np.asarray([row['score'] for row in population], dtype=float)
-    if not len(scores) or not np.isfinite(scores).all() or np.any((scores < 0) | (scores > 100)):
-        raise ValueError('Invalid perceived complexity scores')
+
+def tertile_membership(scores):
+    """Rank the selected stimuli into thirds, independent of prediction progress."""
     # Image IDs give tied ratings a stable order while keeping the thirds balanced.
-    ranked = [row['index'] for row in sorted(population, key=lambda row: (row['score'], row['index']))]
-    labels = {'low': 'Low', 'mid': 'Mid', 'high': 'High'}
-    membership = {}
-    for value, indices in zip(labels, np.array_split(ranked, 3)):
-        membership.update((int(index), value) for index in indices)
-    updated = [dict(row, attributes=dict(row['attributes'], complexity=membership[row['index']]))
-               for row in rows]
-    definitions = [dict(definition, kind='tertile', values=labels)
-                   if definition['key'] == 'complexity' else definition for definition in attributes]
-    return updated, definitions
+    ranked = sorted(scores, key=lambda index: (scores[index], index))
+    return {int(index): value
+            for value, indices in zip(TERTILE_LABELS, np.array_split(ranked, 3))
+            for index in indices}
 
 
 def count_ranges(rows, key):

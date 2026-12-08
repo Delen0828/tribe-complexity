@@ -29,6 +29,7 @@ __pycache__/
 !/web/analysis.py
 !/web/evaluation.py
 !/web/cortical.py
+!/web/ivc.py
 !/web/lab.py
 !/web/massvis.py
 !/web/server.py
@@ -42,3 +43,4 @@ CSSE
 paper-label
 *.zip
 tribe
+paper

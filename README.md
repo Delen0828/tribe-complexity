@@ -1,6 +1,6 @@
 # SimuBrain
 
-Explore simulated whole-brain fMRI responses to images. Current sample dataset MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose any of its 31 annotations to compare group means or differences from the dataset mean. 
+Explore simulated whole-brain fMRI responses to images. MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose a human annotation or **IVC complexity** to compare group means or differences from the dataset mean.
 
 ## Start the lab
 
@@ -16,6 +16,14 @@ python -m pip install '.[web]'
 The lab opens at **http://127.0.0.1:8000/lab/**. Use `--no-open` for a headless machine.
 
 The lab finds MASSVIS in `run/tribe/outputs/` or in the downloaded archive's `asset/run/tribe/outputs/`. Keep the extracted `asset/` directory at the repository root. The lab uses the first location with `massvis_all/selection.json`, combines matching prediction NPZ and JSON files from the main and supplemental runs there, and shows the resulting coverage. The `dev` branch's `data/massvis/README.md` documents how to generate the caches from the original dataset.
+
+## IVC complexity
+
+Select **IVC complexity** under **Group by**. The lab ranks the full MASSVIS selection by score and groups it into Low, Mid and High thirds, just as it does for perceived complexity. **Numeric value** uses the continuous IVC score.
+
+The calculation uses four entropy and seven PNG compression features with the authors' original training coefficients. To preserve the full charts at the paper's external validation resolution, the calculation fits each image proportionally onto a white 375 × 375 canvas. It encodes PNGs with Pillow, whose byte counts can differ from MATLAB's. [Zhou et al., Neural dissociation between computational and subjective image complexity](https://doi.org/10.1037/aca0000605)
+
+The lab reads the bundled `asset/data/massvis/annotations/output/ivc.csv`. To regenerate the scores from the verified MASSVIS images or cached inputs, run `python -m web.ivc` in the lab environment.
 
 ## Ridge interpretability
 

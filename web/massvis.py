@@ -1,16 +1,19 @@
 """MASSVIS annotations and verified stimulus-onset response files."""
+import csv
 import hashlib
 import json
+import math
 
 import numpy as np
 
 from stimulus_brain._encoder import PROTOCOL, TRIBE_REPO
 from stimulus_brain._io import read_json, sha256
-from web.analysis import complexity_tertiles
+from web.analysis import TERTILE_LABELS, tertile_membership
 
 MASSVIS_PATH = 'run/tribe/outputs'
 MASSVIS_PATHS = (MASSVIS_PATH, f'asset/{MASSVIS_PATH}')
 SELECTION_PATH = 'massvis_all/selection.json'
+IVC_PATH = 'asset/data/massvis/annotations/output/ivc.csv'
 CACHE_FOLDERS = ('massvis_all', 'complexity_comparison/completed', 'massvis_sample',
                  'gpu_smoke', 'complexity_comparison/recovered_run')
 RECOVERED = 'complexity_comparison/recovered'
@@ -49,18 +52,51 @@ COUNTS = ('charts', 'colors', 'quantitative', 'categorical', 'chart_types')
 CATEGORIES = {'G': 'Government', 'I': 'Infographic', 'N': 'News', 'S': 'Science'}
 
 
-def describe(rows, population):
+def describe(rows, population, ivc_scores=None):
+    scores = {row['index']: row['score'] for row in population}
+    if not scores or not all(math.isfinite(value) and 0 <= value <= 100 for value in scores.values()):
+        raise ValueError('Invalid perceived complexity scores')
+    perceived = tertile_membership(scores)
+    ivc = tertile_membership(ivc_scores) if ivc_scores else {}
     definitions = []
     for key, label in LABELS.items():
-        if key == 'category':
+        if key == 'complexity':
+            definitions.append(dict(key=key, label=label, kind='tertile',
+                                    values=TERTILE_LABELS, numeric_field='score'))
+        elif key == 'category':
             definitions.append(dict(key=key, label=label, kind='category', values=CATEGORIES))
         elif key == 'no_text':
             definitions.append(dict(key=key, label=label, kind='binary',
                                     values={'0': 'With text', '1': 'Without text'}))
         else:
-            kind = 'bin' if key == 'complexity' else 'range' if key in COUNTS else 'binary'
+            kind = 'range' if key in COUNTS else 'binary'
             definitions.append(dict(key=key, label=label, kind=kind))
-    return complexity_tertiles(rows, definitions, population)
+    rows = [dict(row, attributes=dict(row['attributes'], complexity=perceived[row['index']]))
+            for row in rows]
+    if ivc:
+        definitions.insert(1, dict(key='ivc', label='IVC complexity', kind='tertile',
+                                   values=TERTILE_LABELS, numeric_field='ivc_score'))
+        for row in rows:
+            index = row['index']
+            row['attributes']['ivc'] = ivc[index]
+            row['ivc_score'] = ivc_scores[index]
+    return rows, definitions
+
+
+def read_ivc_scores(path, population):
+    expected = {row['index']: row['sha256'] for row in population}
+    scores = {}
+    with path.open(newline='', encoding='utf-8') as handle:
+        for row in csv.DictReader(handle):
+            index = int(row['index'])
+            if expected.get(index) != row['source_sha256']:
+                continue
+            score = float(row['ivc_score'])
+            if index in scores or not math.isfinite(score):
+                raise ValueError(f'Invalid IVC score for MASSVIS image {index}')
+            scores[index] = score
+    # Rank against the full selection so groups are stable as predictions arrive.
+    return scores if scores.keys() == expected.keys() else None
 
 
 def massvis_outputs(root):
@@ -119,6 +155,10 @@ def load_cached(root, snapshot, progress=None):
     if not predictions:
         raise FileNotFoundError('No completed MASSVIS predictions.')
     files = [path] + [f for _, signal, receipt, _ in predictions for f in (signal, receipt)]
+    ivc_path = root / IVC_PATH
+    has_ivc = ivc_path.is_file()
+    if has_ivc:
+        files.append(ivc_path)
     fingerprint = hashlib.sha256(json.dumps([
         (p.relative_to(root).as_posix(), p.stat().st_mtime_ns, p.stat().st_size)
         for p in files]).encode()).hexdigest()
@@ -127,7 +167,8 @@ def load_cached(root, snapshot, progress=None):
     rows = [dict(index=row['index'], score=row['score'], filename=row['filename'],
                  attributes=row['attributes'], image='/' + image.relative_to(root).as_posix())
             for row, _, _, image in predictions]
-    rows, attributes = describe(rows, selection['rows'])
+    ivc_scores = read_ivc_scores(ivc_path, selection['rows']) if has_ivc else None
+    rows, attributes = describe(rows, selection['rows'], ivc_scores)
     count, selected = len(rows), len(selection['rows'])
     maps = np.empty((count, 20484), dtype=np.float32)
     if progress:

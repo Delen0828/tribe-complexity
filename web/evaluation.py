@@ -160,8 +160,9 @@ def evaluate(metadata, maps, *, target, mode, models, train_percent, selected_gr
     if progress:
         progress('Preparing split…')
     train, test = split_rows(hashes, strata, train_percent / 100, classification)
+    numeric_field = definition.get('numeric_field')
     y = strata if classification else np.asarray([
-        row['score'] if target == 'complexity' else row['attributes'][target] for row in rows], dtype=float)
+        row[numeric_field] if numeric_field else row['attributes'][target] for row in rows], dtype=float)
     actual = y[test]
     predictions = fit_models(models, maps[train], maps[test], y[train], classification, threads, progress)
     if progress:

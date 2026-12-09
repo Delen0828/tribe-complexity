@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TRIBE frame preview</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 100%/1.5 system-ui, sans-serif;
+      color: #172536;
+      background: #f5f7fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 66rem; margin: auto; padding: clamp(1rem, 4vw, 2.75rem); }
+    h1 { margin: 0 0 1.25rem; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.2; }
+    .controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem 1.5rem; }
+    label { display: block; margin-bottom: .35rem; font-size: .875rem; font-weight: 650; }
+    input, button { font: inherit; }
+    input[type="number"], button, input::file-selector-button {
+      padding: .4rem .65rem;
+      border: 1px solid #a9b6c4;
+      border-radius: .35rem;
+      background: #fff;
+      color: inherit;
+    }
+    input[type="number"] { width: 6rem; }
+    input[type="file"] { max-width: 100%; }
+    button {
+      background: #1e476e;
+      border-color: #1e476e;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:hover { background: #163551; }
+    input::file-selector-button { margin-right: .5rem; cursor: pointer; }
+    :focus-visible { outline: 2px solid #1e6598; outline-offset: 3px; }
+    #status { margin: 1.2rem 0 .65rem; color: #425971; }
+    #status.error { color: #942d36; }
+    #frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+    #frames[hidden] { display: none; }
+    figure { margin: 0; border: 1px solid #d3dde8; border-radius: .5rem; background: #fff; }
+    figcaption { padding: .5rem .75rem; font-weight: 650; border-bottom: 1px solid #d3dde8; }
+    canvas { display: block; max-width: 100%; height: auto; margin: auto; }
+    @media (max-width: 42rem) {
+      #frames { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>TRIBE frame preview</h1>
+    <div class="controls">
+      <form id="lookup" hidden>
+        <label for="image-id">MASSVIS image ID</label>
+        <input id="image-id" type="number" min="0" max="5799" value="0" required>
+        <button type="submit">Load</button>
+      </form>
+      <div>
+        <label for="archive">Open a frame NPZ</label>
+        <input id="archive" type="file" accept=".npz">
+      </div>
+    </div>
+    <p id="status" role="status">Choose a frame NPZ to preview.</p>
+    <section id="frames" aria-label="Decoded frames" hidden>
+      <figure>
+        <figcaption>Original</figcaption>
+        <canvas id="original" role="img" aria-label="Original TRIBE input frame"></canvas>
+      </figure>
+      <figure>
+        <figcaption>High frequency</figcaption>
+        <canvas id="high" role="img" aria-label="High-frequency TRIBE input frame"></canvas>
+      </figure>
+      <figure>
+        <figcaption>Low frequency</figcaption>
+        <canvas id="low" role="img" aria-label="Low-frequency TRIBE input frame"></canvas>
+      </figure>
+    </section>
+  </main>
+  <script>
+    const names = ["original", "high", "low"];
+    const decoder = new TextDecoder();
+    const status = document.querySelector("#status");
+    const frames = document.querySelector("#frames");
+    const lookup = document.querySelector("#lookup");
+    const imageId = document.querySelector("#image-id");
+    const fileInput = document.querySelector("#archive");
+    const frameDirectory = "../run/tribe/ablation/massvis-frequency/frames/";
+
+    function zipEntries(buffer) {
+      const view = new DataView(buffer);
+      const bytes = new Uint8Array(buffer);
+      const u16 = offset => view.getUint16(offset, true);
+      const u32 = offset => view.getUint32(offset, true);
+      const earliest = Math.max(0, bytes.length - 22 - 65535);
+      let end = bytes.length - 22;
+      while (end >= earliest && (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== bytes.length)) {
+        end--;
+      }
+      if (end < earliest) throw new Error("Choose a valid NPZ archive.");
+
+      // Central directory sizes also work with NumPy's ZIP64 local headers.
+      const entries = new Map();
+      let cursor = u32(end + 16);
+      for (let i = 0; i < u16(end + 10); i++) {
+        if (cursor + 46 > end || u32(cursor) !== 0x02014b50) {
+          throw new Error("The NPZ directory is incomplete.");
+        }
+        const nameSize = u16(cursor + 28);
+        const name = decoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameSize));
+        if (names.some(key => name === key + ".npy")) {
+          const local = u32(cursor + 42);
+          if (local + 30 > cursor || u32(local) !== 0x04034b50) {
+            throw new Error("An image entry has an invalid header.");
+          }
+          const start = local + 30 + u16(local + 26) + u16(local + 28);
+          const stop = start + u32(cursor + 20);
+          if (stop > cursor) throw new Error("An image entry is incomplete.");
+          entries.set(name, { method: u16(cursor + 10), data: bytes.subarray(start, stop) });
+        }
+        cursor += 46 + nameSize + u16(cursor + 30) + u16(cursor + 32);
+      }
+      return entries;
+    }
+
+    async function readFrame(entry) {
+      let { method, data } = entry;
+      if (method === 8) {
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        data = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else if (method !== 0) {
+        throw new Error("This NPZ uses an unsupported compression method.");
+      }
+      if (data.length < 10 || data[0] !== 0x93 || decoder.decode(data.subarray(1, 6)) !== "NUMPY") {
+        throw new Error("An image entry is missing its NumPy header.");
+      }
+      const version = data[6];
+      const headerStart = version === 1 ? 10 : 12;
+      if (![1, 2, 3].includes(version) || data.length < headerStart) {
+        throw new Error("Unsupported NumPy header version.");
+      }
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      const headerSize = version === 1 ? view.getUint16(8, true) : view.getUint32(8, true);
+      const pixelStart = headerStart + headerSize;
+      const header = decoder.decode(data.subarray(headerStart, pixelStart));
+      const shape = /'shape'\s*:\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*3\s*,?\s*\)/.exec(header);
+      if (!shape || !/'descr'\s*:\s*'\|u1'/.test(header) || !/'fortran_order'\s*:\s*False/.test(header)) {
+        throw new Error("This viewer expects row-major RGB images stored as uint8 arrays.");
+      }
+      const height = Number(shape[1]);
+      const width = Number(shape[2]);
+      const pixels = data.subarray(pixelStart);
+      if (!width || !height || pixels.length !== width * height * 3) {
+        throw new Error("The image size does not match its pixel data.");
+      }
+      return { width, height, pixels };
+    }
+
+    function draw(canvas, { width, height, pixels }) {
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      const rgba = context.createImageData(width, height);
+      for (let src = 0, dst = 0; src < pixels.length; src += 3, dst += 4) {
+        rgba.data[dst] = pixels[src];
+        rgba.data[dst + 1] = pixels[src + 1];
+        rgba.data[dst + 2] = pixels[src + 2];
+        rgba.data[dst + 3] = 255;
+      }
+      context.putImageData(rgba, 0, 0);
+    }
+
+    let latest = 0;
+    async function preview(filename, load) {
+      const request = ++latest;
+      frames.hidden = true;
+      status.classList.remove("error");
+      status.textContent = `Loading ${filename}…`;
+      try {
+        const entries = zipEntries(await load());
+        if (entries.size !== names.length) {
+          throw new Error("Choose a frame NPZ containing original, high, and low images.");
+        }
+        const decoded = await Promise.all(names.map(name => readFrame(entries.get(name + ".npy"))));
+        if (request !== latest) return;
+        decoded.forEach((frame, i) => draw(document.getElementById(names[i]), frame));
+        const { width, height } = decoded[0];
+        status.textContent = `${filename} · ${width} × ${height} px`;
+        frames.hidden = false;
+      } catch (error) {
+        if (request !== latest) return;
+        status.classList.add("error");
+        status.textContent = error instanceof RangeError ? "The NPZ archive is incomplete or invalid." : error.message;
+      }
+    }
+
+    function loadById() {
+      const filename = `${imageId.valueAsNumber}.npz`;
+      fileInput.value = "";
+      preview(filename, async () => {
+        const response = await fetch(frameDirectory + filename);
+        if (!response.ok) throw new Error(`Could not load ${filename}. You can open the frame NPZ directly.`);
+        return response.arrayBuffer();
+      });
+    }
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      if (file) preview(file.name, () => file.arrayBuffer());
+    });
+    lookup.addEventListener("submit", event => {
+      event.preventDefault();
+      loadById();
+    });
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      lookup.hidden = false;
+      loadById();
+    }
+  </script>
+</body>
+</html>

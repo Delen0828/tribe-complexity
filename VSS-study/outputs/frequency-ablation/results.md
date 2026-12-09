@@ -14,6 +14,10 @@ All errors use the published mean human rating of the *original* chart. The stud
 
 ![Predicted against rated perceived complexity in all conditions](predicted_vs_rated.png)
 
+Each point below pairs the predictions for the original and perturbed versions of the same held-out chart. The dashed diagonal marks zero change. Points above it show an increase.
+
+![Same-image prediction pairs for original versus high- and low-frequency noise](predicted_vs_original.png)
+
 | Contrast | Statistic | Points | 95% CI |
 |---|---|---:|---:|
 | High frequency − original | Mean signed prediction difference | +26.84 | [+26.51, +27.19] |
@@ -48,7 +52,9 @@ The matched luminance changes, stronger response to fine texture, and associatio
 
 Visual review found that in 1500.png, the fine texture competes with the panel letters, axis ticks, and traces, while the broad patches darken parts of both heatmaps and several labels. In 2650.png, the fine texture competes with the small headings and percentage labels, while broad patches wash out parts of the header and map annotations. In 5730.png, fine texture interferes with the scatterplot outlines and bar labels, while broad shading reduces contrast in sections of the dot plots and blot labels. These examples were chosen before seeing the decoder results. The two conditions can affect readability to different degrees.
 
-![Original, high-frequency and low-frequency charts with the original ratings and paired predictions](stimulus_examples.png)
+The examples label the noise passbands in cycles per image, measured along the chart’s longest side.
+
+![Original, high-frequency and low-frequency charts with noise passbands, original ratings and paired predictions](stimulus_examples.png)
 
 ## Design and interpretation
 
@@ -62,7 +68,7 @@ Visual review found that in 1500.png, the fine texture competes with the panel l
 
 - [Per-image ratings, predictions and shifts](image_predictions.csv)
 - [Decoder metrics](decoder_metrics.csv), [paired contrasts](paired_contrasts.csv), [rating-tertile breakdown](rating_tertiles.csv), [edge diagnostics](edge_diagnostics.csv), and [precision checks](precision_checks.csv)
-- Figures are also available as PDFs. [Predictions](predicted_vs_rated.pdf), [paired shifts](paired_shifts.pdf), [edge diagnostics](edge_density_vs_shift.pdf), [examples](stimulus_examples.pdf)
+- Figures are also available as PDFs. [Predicted vs. rated](predicted_vs_rated.pdf), [predicted vs. original](predicted_vs_original.pdf), [paired shifts](paired_shifts.pdf), [edge diagnostics](edge_density_vs_shift.pdf), [examples](stimulus_examples.pdf)
 - Local data are under `run/tribe/ablation/massvis-frequency/`. The `high/` and `low/` folders contain native-size PNGs named by MASSVIS ID. The `frames/` directory contains the matched decoded RGB frames. The `receipts/` directory records input hashes and diagnostics. The `responses/` directory contains the two TRIBE arrays of shape 3 × 20,484 per ID at 0, 1 and 2 s.
 - From repository root, run `.venv/bin/python VSS-study/scripts/prepare_frequency_ablation.py`, `.venv/bin/python VSS-study/scripts/encode_frequency_ablation.py` and `.venv/bin/python VSS-study/scripts/analyze_frequency_ablation.py`. The encoder uses a local model cache and CUDA.
 

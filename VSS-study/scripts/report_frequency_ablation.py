@@ -8,8 +8,8 @@ from matplotlib.colors import LogNorm
 import numpy as np
 from PIL import Image
 
-from prepare_frequency_ablation import CONDITIONS, DATA, EXAMPLES, sources
-from stimulus_brain._io import atomic_output
+from prepare_frequency_ablation import BANDS, CONDITIONS, DATA, EXAMPLES, sources
+from stimulus_brain._io import atomic_output, read_json
 from web.massvis import read_still_rgb
 
 LABELS = {'original': 'Original', 'high': 'High frequency', 'low': 'Low frequency'}
@@ -59,6 +59,28 @@ def parity_plot(frame, summary, destination):
     figure.supylabel('Ridge-predicted complexity')
     figure.supxlabel('Published perceived complexity of the original image')
     save(figure, destination, 'predicted_vs_rated')
+
+
+def paired_prediction_plot(frame, destination):
+    predictions = frame[[f'{name}_prediction' for name in CONDITIONS]].to_numpy()
+    limits = (np.floor(predictions.min() / 20) * 20, np.ceil(predictions.max() / 20) * 20)
+    original = frame['original_prediction']
+    figure, axes = plt.subplots(1, 2, figsize=(9.2, 4.9), layout='constrained',
+                               sharex=True, sharey=True)
+    for axis, name in zip(axes, BANDS):
+        perturbed = frame[f'{name}_prediction']
+        change = (perturbed - original).mean()
+        axis.scatter(original, perturbed, color=COLORS[name], s=8, alpha=.22,
+                     linewidths=0, rasterized=True)
+        axis.plot(limits, limits, color='#456079', ls='--', lw=1, label='No change')
+        axis.set(xlim=limits, ylim=limits, aspect='equal')
+        axis.set_title(f'{LABELS[name]}\nMean change {change:+.1f} points', loc='left', pad=9)
+        axis.grid(color='#d9e0e8', linewidth=.6)
+        axis.set_axisbelow(True)
+    axes[0].legend(loc='lower right', frameon=False)
+    figure.supylabel('Prediction for the same chart with noise (points)')
+    figure.supxlabel('Prediction for the original chart (points)')
+    save(figure, destination, 'predicted_vs_original')
 
 
 def shifts_plot(frame, destination):
@@ -115,9 +137,21 @@ def edges_plot(frame, edges, destination):
 
 def example_plot(frame, destination):
     records = sources()
-    ids = [i for i in EXAMPLES if i in set(frame['index'])]
+    available = set(frame['index'])
+    ids = [i for i in EXAMPLES if i in available]
+    noise_labels = {}
+    for index in ids:
+        left, top, right, bottom = records[index][-1]
+        long_side = max(right - left, bottom - top)
+        receipt = read_json(DATA / 'receipts' / f'{index}.json')
+        noise_labels[index] = {}
+        for name in BANDS:
+            lower, upper = receipt[name]['band']
+            noise_labels[index][name] = f'{lower * long_side:.1f}–{upper * long_side:.1f} cycles/image'
+
     figure, axes = plt.subplots(len(ids), 3, figsize=(10.8, 2.2 * len(ids)),
                                layout='constrained', squeeze=False)
+    figure.suptitle('Noise frequency is measured along the chart’s longest side', fontsize=10)
     for i, (index, row) in enumerate(zip(ids, axes)):
         scores = frame.loc[frame['index'] == index].iloc[0]
         for axis, name in zip(row, CONDITIONS):
@@ -126,11 +160,15 @@ def example_plot(frame, destination):
             picture.thumbnail((720, 650), Image.Resampling.LANCZOS)
             axis.imshow(picture, interpolation='nearest')
             axis.set_axis_off()
-            heading = f'{LABELS[name]}\n' if i == 0 else ''
+            noise_label = noise_labels[index].get(name)
+            heading = LABELS[name] if i == 0 else ''
+            if noise_label and (i == 0 or noise_label != noise_labels[ids[0]][name]):
+                heading = f'{heading} · {noise_label}' if heading else noise_label
             points = scores[f'{name}_prediction']
             caption = (f'{index}.png  ·  Rating {scores.observed_pc:.1f}  ·  Predicted {points:.1f}'
                        if name == 'original' else f'Predicted {points:.1f}  ({scores[f"{name}_shift"]:+.1f})')
-            axis.set_title(heading + caption, fontsize=9, color=COLORS[name], loc='center')
+            title = f'{heading}\n{caption}' if heading else caption
+            axis.set_title(title, fontsize=9, color=COLORS[name], loc='center')
     save(figure, destination, 'stimulus_examples')
 
 
@@ -172,6 +210,7 @@ def manipulation_table(edges):
 def write_report(frame, summary, pairs, edges, groups, precision, destination, *, partial):
     configure_plot()
     parity_plot(frame, summary, destination)
+    paired_prediction_plot(frame, destination)
     shifts_plot(frame, destination)
     edges_plot(frame, edges, destination)
     example_plot(frame, destination)
@@ -198,6 +237,10 @@ All errors use the published mean human rating of the *original* chart. The stud
 
 ![Predicted against rated perceived complexity in all conditions](predicted_vs_rated.png)
 
+Each point below pairs the predictions for the original and perturbed versions of the same held-out chart. The dashed diagonal marks zero change. Points above it show an increase.
+
+![Same-image prediction pairs for original versus high- and low-frequency noise](predicted_vs_original.png)
+
 {contrasts_table(pairs)}
 
 High-frequency noise moved **{high.share_abs_shift_ge_10:.1%}** of images by at least 10 points and **{high.share_abs_shift_ge_20:.1%}** by at least 20. Low-frequency noise moved **{low.share_abs_shift_ge_10:.1%}** and **{low.share_abs_shift_ge_20:.1%}** by those amounts. The 90th percentiles of absolute shifts were {high.p90_abs_shift:.2f} and {low.p90_abs_shift:.2f} points.
@@ -218,7 +261,9 @@ The matched luminance changes, stronger response to fine texture, and associatio
 
 Visual review found that in 1500.png, the fine texture competes with the panel letters, axis ticks, and traces, while the broad patches darken parts of both heatmaps and several labels. In 2650.png, the fine texture competes with the small headings and percentage labels, while broad patches wash out parts of the header and map annotations. In 5730.png, fine texture interferes with the scatterplot outlines and bar labels, while broad shading reduces contrast in sections of the dot plots and blot labels. These examples were chosen before seeing the decoder results. The two conditions can affect readability to different degrees.
 
-![Original, high-frequency and low-frequency charts with the original ratings and paired predictions](stimulus_examples.png)
+The examples label the noise passbands in cycles per image, measured along the chart’s longest side.
+
+![Original, high-frequency and low-frequency charts with noise passbands, original ratings and paired predictions](stimulus_examples.png)
 
 ## Design and interpretation
 
@@ -232,7 +277,7 @@ Visual review found that in 1500.png, the fine texture competes with the panel l
 
 - [Per-image ratings, predictions and shifts](image_predictions.csv)
 - [Decoder metrics](decoder_metrics.csv), [paired contrasts](paired_contrasts.csv), [rating-tertile breakdown](rating_tertiles.csv), [edge diagnostics](edge_diagnostics.csv), and [precision checks](precision_checks.csv)
-- Figures are also available as PDFs. [Predictions](predicted_vs_rated.pdf), [paired shifts](paired_shifts.pdf), [edge diagnostics](edge_density_vs_shift.pdf), [examples](stimulus_examples.pdf)
+- Figures are also available as PDFs. [Predicted vs. rated](predicted_vs_rated.pdf), [predicted vs. original](predicted_vs_original.pdf), [paired shifts](paired_shifts.pdf), [edge diagnostics](edge_density_vs_shift.pdf), [examples](stimulus_examples.pdf)
 - Local data are under `run/tribe/ablation/massvis-frequency/`. The `high/` and `low/` folders contain native-size PNGs named by MASSVIS ID. The `frames/` directory contains the matched decoded RGB frames. The `receipts/` directory records input hashes and diagnostics. The `responses/` directory contains the two TRIBE arrays of shape 3 × 20,484 per ID at 0, 1 and 2 s.
 - From repository root, run `.venv/bin/python VSS-study/scripts/prepare_frequency_ablation.py`, `.venv/bin/python VSS-study/scripts/encode_frequency_ablation.py` and `.venv/bin/python VSS-study/scripts/analyze_frequency_ablation.py`. The encoder uses a local model cache and CUDA.
 """

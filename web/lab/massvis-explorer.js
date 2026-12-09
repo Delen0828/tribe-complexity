@@ -24,7 +24,7 @@ function svgElement(parent, tag, attrs, text) {
   return element;
 }
 
-function histogramFrame(svg, counts, domain, ticks) {
+function histogramFrame(svg, counts, domain, ticks, formatTick = String) {
   const [low, high] = domain;
   const x = value => left + (value - low) / (high - low) * width;
   const max = Math.ceil(Math.max(...counts) / 100) * 100;
@@ -35,7 +35,7 @@ function histogramFrame(svg, counts, domain, ticks) {
     svgElement(svg, 'text', {x: left - 7, y: y(count) + 4, 'text-anchor': 'end', class: 'hist-label'}, String(count));
   }
   for (const tick of ticks) {
-    svgElement(svg, 'text', {x: x(tick), y: baseline + 20, 'text-anchor': 'middle', class: 'hist-label'}, String(tick));
+    svgElement(svg, 'text', {x: x(tick), y: baseline + 20, 'text-anchor': 'middle', class: 'hist-label'}, formatTick(tick));
   }
   const bars = counts.map((count, i) => svgElement(svg, 'rect', {
     x: left + i * width / binCount + 1, y: y(count), width: width / binCount - 2,
@@ -81,70 +81,84 @@ function medianConfidenceInterval(sorted) {
   return rank ? [sorted[rank - 1], sorted[n - rank]] : null;
 }
 
-function drawIvcHistogram(record) {
-  const svg = $('ivc-histogram');
+function drawLinkedHistogram(record, {id, field, label, percentage = false, hint = ''}) {
+  const svg = $(`${id}-histogram`);
   svg.replaceChildren();
-  const scores = records.map(row => row.ivc_score).filter(Number.isFinite);
-  const hasScore = Number.isFinite(record.ivc_score);
-  const summary = $('ivc-summary');
-  $('ivc-current').hidden = !hasScore;
-  $('ivc-score').textContent = hasScore ? record.ivc_score.toFixed(2) : '';
+  const scale = percentage ? 100 : 1;
+  const unit = percentage ? '%' : '';
+  const format = value => `${value.toFixed(2)}${unit}`;
+  const valuesFor = rows => rows.map(row => row[field]).filter(Number.isFinite).map(value => value * scale);
+  const scores = valuesFor(records);
+  const hasScore = Number.isFinite(record[field]);
+  const currentScore = record[field] * scale;
+  const summary = $(`${id}-summary`);
+  $(`${id}-current`).hidden = !hasScore;
+  $(`${id}-score`).textContent = hasScore ? format(currentScore) : '';
   const unavailable = scores.length === 0;
   svg.toggleAttribute('hidden', unavailable);
-  $('ivc-legend').hidden = unavailable;
+  $(`${id}-legend`).hidden = unavailable;
   if (unavailable) {
-    summary.textContent = 'IVC scores are unavailable for this dataset.';
+    summary.textContent = `${label} scores are unavailable for this dataset.`;
     return () => {};
   }
 
-  const low = Math.floor(Math.min(...scores));
-  const high = Math.max(low + 1, Math.ceil(Math.max(...scores)));
+  const low = percentage ? 0 : Math.floor(Math.min(...scores));
+  const maxScore = Math.max(...scores);
+  const high = percentage ? Math.max(5, Math.ceil(maxScore / 5) * 5) : Math.max(low + 1, Math.ceil(maxScore));
   const domain = [low, high];
   const step = (high - low) / binCount;
   const counts = Array(binCount).fill(0);
   for (const score of scores) {
     counts[Math.min(binCount - 1, Math.floor((score - low) / step))]++;
   }
-  const tickStep = Math.ceil((high - low) / 7);
+  const tickStep = percentage ? high / 5 : Math.ceil((high - low) / 7);
   const ticks = [];
   for (let tick = low; tick <= high; tick += tickStep) ticks.push(tick);
-  const {x, bars} = histogramFrame(svg, counts, domain, ticks);
+  const {x, bars} = histogramFrame(svg, counts, domain, ticks, tick => `${tick}${unit}`);
   bars.forEach((bar, i) => {
-    const lower = (low + i * step).toFixed(2);
-    const upper = (low + (i + 1) * step).toFixed(2);
-    svgElement(bar, 'title', {}, `IVC ${lower} to ${upper} · ${counts[i]} images`);
+    const lower = format(low + i * step);
+    const upper = format(low + (i + 1) * step);
+    svgElement(bar, 'title', {}, `${label} ${lower} to ${upper} · ${counts[i]} images`);
   });
   const overlay = svgElement(svg, 'g', {'aria-hidden': 'true'});
+  const currentLegend = $(`${id}-current-legend`);
+  const medianLegend = $(`${id}-median-legend`);
+  const sdLegend = $(`${id}-sd-legend`);
+  const ciLegend = $(`${id}-ci-legend`);
+  const datasetCoverage = scores.length < records.length
+    ? `${scores.length.toLocaleString()} of ${records.length.toLocaleString()} images scored.` : '';
+  const idleSummary = hint || datasetCoverage;
 
   function highlight(bin) {
     overlay.replaceChildren();
-    const values = bin?.ivc ?? [];
-    const n = values.length;
-    $('ivc-current-legend').hidden = Boolean(bin) || !hasScore;
-    $('ivc-median-legend').hidden = n === 0;
-    $('ivc-sd-legend').hidden = n === 0;
-    $('ivc-ci-legend').hidden = true;
+    const scores = bin ? valuesFor(bin.rows) : [];
+    const n = scores.length;
+    currentLegend.hidden = Boolean(bin) || !hasScore;
+    medianLegend.hidden = n === 0;
+    sdLegend.hidden = n === 0;
+    ciLegend.hidden = true;
     if (!bin) {
-      if (hasScore) drawMarker(overlay, x, domain, record.ivc_score);
-      summary.textContent = 'Hover over or focus a perceived complexity bar to see its IVC scores.';
+      if (hasScore) drawMarker(overlay, x, domain, currentScore);
+      summary.textContent = idleSummary;
       return;
     }
 
     const range = `Perceived ${bin.low}–${bin.high}`;
     if (!n) {
-      summary.textContent = `${range} · No IVC scores for this bin`;
+      summary.textContent = `${range} · No scores for this bin`;
       return;
     }
-    const sorted = [...values].sort((a, b) => a - b);
-    const median = (sorted[Math.floor((n - 1) / 2)] + sorted[Math.floor(n / 2)]) / 2;
-    const mean = values.reduce((sum, value) => sum + value, 0) / n;
-    const sd = Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / n);
-    const ci = medianConfidenceInterval(sorted);
+    const mean = scores.reduce((sum, value) => sum + value, 0) / n;
+    const sd = Math.sqrt(scores.reduce((sum, value) => sum + (value - mean) ** 2, 0) / n);
+    scores.sort((a, b) => a - b);
+    const median = (scores[Math.floor((n - 1) / 2)] + scores[Math.floor(n / 2)]) / 2;
+    const ci = medianConfidenceInterval(scores);
     drawMarker(overlay, x, domain, median, sd, ci);
-    $('ivc-ci-legend').hidden = !ci;
-    const coverage = n === bin.count ? `${n} images` : `${n} of ${bin.count} images scored`;
-    const interval = ci ? ci.map(value => value.toFixed(2)).join(' to ') : 'unavailable for this sample size';
-    summary.textContent = `${range} · ${coverage} · Median ${median.toFixed(2)} · SD ${sd.toFixed(2)} · 95% CI ${interval}`;
+    ciLegend.hidden = !ci;
+    const count = bin.rows.length;
+    const coverage = n === count ? `${n} images` : `${n} of ${count} images scored`;
+    const interval = ci ? ci.map(format).join(' to ') : 'unavailable for this sample size';
+    summary.textContent = `${range} · ${coverage} · Median ${format(median)} · SD ${format(sd)} · 95% CI ${interval}`;
   }
 
   highlight(null);
@@ -155,14 +169,13 @@ function drawHistograms(record) {
   const svg = $('histogram');
   svg.replaceChildren();
   const bins = Array.from({length: binCount}, (_, i) => ({
-    low: i * 5, high: (i + 1) * 5, count: 0, midpointIndex: Infinity,
-    midpointDistance: Infinity, ivc: [],
+    low: i * 5, high: (i + 1) * 5, rows: [], midpointIndex: Infinity,
+    midpointDistance: Infinity,
   }));
   for (const row of records) {
     const score = row.mean_human_complexity_rating;
     const bin = bins[Math.min(binCount - 1, Math.floor(score / 5))];
-    bin.count++;
-    if (Number.isFinite(row.ivc_score)) bin.ivc.push(row.ivc_score);
+    bin.rows.push(row);
     const distance = Math.abs(score - (bin.low + 2.5));
     const tied = Math.abs(distance - bin.midpointDistance) < 1e-9;
     if ((!tied && distance < bin.midpointDistance) || (tied && row.index < bin.midpointIndex)) {
@@ -173,12 +186,23 @@ function drawHistograms(record) {
   const mean = record.mean_human_complexity_rating, sd = record.human_rating_sd;
   svgElement(svg, 'title', {}, `All ${records.length} image means; current mean ${mean.toFixed(1)}, standard deviation ${sd.toFixed(1)} from ${record.human_rating_count} human ratings.`);
   const domain = [0, 100];
-  const {x, bars} = histogramFrame(svg, bins.map(bin => bin.count), domain, [0, 25, 50, 75, 100]);
-  const highlight = drawIvcHistogram(record);
+  const {x, bars} = histogramFrame(svg, bins.map(bin => bin.rows.length), domain, [0, 25, 50, 75, 100]);
+  const highlightIvc = drawLinkedHistogram(record, {
+    id: 'ivc', field: 'ivc_score', label: 'IVC',
+    hint: 'Hover over or focus a perceived complexity bar to compare IVC and edge density scores.',
+  });
+  const highlightEdgeDensity = drawLinkedHistogram(record, {
+    id: 'edge-density', field: 'edge_density', label: 'Edge density', percentage: true,
+  });
+  function highlight(bin) {
+    highlightIvc(bin);
+    highlightEdgeDensity(bin);
+  }
   let hovered = null, focused = null;
   bars.forEach((bar, i) => {
     const bin = bins[i];
-    const {count, low, high, midpointIndex} = bin;
+    const {rows, low, high, midpointIndex} = bin;
+    const count = rows.length;
     const label = `${low}–${high}${i === binCount - 1 ? ' (inclusive)' : ' (upper bound excluded)'}: ${count} images`;
     svgElement(bar, 'title', {}, label + (count ? `. Open index ${midpointIndex}: mean closest to ${low + 2.5}` : ''));
     if (!count) return;

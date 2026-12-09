@@ -13,9 +13,11 @@ const fields = {
   predicted_pc: ['Predicted complexity', 'quantitative'],
   absolute_error: ['Absolute error', 'quantitative'],
   ivc: ['IVC', 'quantitative'],
+  edge_density: ['Edge density', 'quantitative'],
   source: ['Prediction source', 'nominal', ['TRIBE v2', 'Metadata']],
   category: ['MASSVIS category', 'nominal'],
   ivc_cell: ['IVC cell', 'ordinal', cellLevels],
+  edge_density_cell: ['Edge density cell', 'ordinal', cellLevels],
   pc_cell: ['PC cell', 'ordinal', cellLevels],
   group: ['Evaluation group', 'nominal'],
   fold: ['Test fold', 'ordinal'],
@@ -33,8 +35,9 @@ const pairedOnly = [
 const sourceOnly = ['source', 'predicted_pc', 'absolute_error'];
 const positionShelves = ['x', 'y', 'column', 'row'];
 const markShelves = ['size', 'color', 'shape', 'detail', 'text'];
-const tableFields = [
-  'image_id', 'category', 'observed_pc', 'tribe_prediction', 'metadata_prediction',
+const edgeFields = ['edge_density', 'edge_density_cell'];
+const tableColumns = [
+  'image_id', 'category', ...edgeFields, 'observed_pc', 'tribe_prediction', 'metadata_prediction',
   'prediction_gap', 'tribe_absolute_error', 'metadata_absolute_error', 'error_gap'
 ];
 const pageSize = 15;
@@ -48,6 +51,8 @@ let sourceRows = [];
 let data = [];
 let cohort = [];
 let layout;
+let availableFields;
+let tableFields;
 let shelves = {};
 let mark = 'auto';
 let chart;
@@ -63,7 +68,7 @@ const shelfControls = new Map();
 
 function fieldNames() {
   const hidden = layout === 'paired' ? sourceOnly : pairedOnly;
-  return Object.keys(fields).filter(field => !hidden.includes(field));
+  return availableFields.filter(field => !hidden.includes(field));
 }
 
 function fieldsFor(channel) {
@@ -329,6 +334,7 @@ function applyFilters() {
   const rows = layout === 'paired' ? images : sourceRows;
   data = rows.filter(row => {
     for (const [field, {value, min, max}] of filters) {
+      if ((min || max) && row[field] == null) return false;
       if (min && row[field] < Number(min)) return false;
       if (max && row[field] > Number(max)) return false;
       if (field === 'image_id') {
@@ -355,7 +361,9 @@ async function renderChart() {
   const viewPicker = el('comparison-views');
   const slopeAvailable = supportsSlope(shelves, fields);
   const showPairs = mark === 'slope' && slopeAvailable;
-  const chartRows = showPairs ? completePairs(data) : data;
+  const edgeEncodings = Object.values(shelves).map(({field}) => field).filter(field => edgeFields.includes(field));
+  const encodedRows = edgeEncodings.length ? data.filter(row => edgeEncodings.every(field => row[field] != null)) : data;
+  const chartRows = showPairs ? completePairs(encodedRows) : encodedRows;
   viewPicker.hidden = !slopeAvailable;
   for (const choice of viewPicker.querySelectorAll('button')) {
     choice.setAttribute('aria-pressed', String(choice.dataset.mark === mark));
@@ -366,13 +374,17 @@ async function renderChart() {
   page = 0;
   if (!performanceOnly) renderTable();
 
-  const count = `${thousands.format(cohort.length)} of ${thousands.format(images.length)} images`;
-  const countLabel = layout === 'paired' ? count : `${count} · ${thousands.format(data.length)} predictions`;
+  const hasMissingGroups = performanceOnly && encodedRows.length < data.length;
+  const imageCount = hasMissingGroups ? new Set(encodedRows.map(row => row.image_id)).size : cohort.length;
+  const predictionCount = hasMissingGroups ? encodedRows.length : data.length;
+  const count = `${thousands.format(imageCount)} of ${thousands.format(images.length)} images`;
+  const countLabel = layout === 'paired' ? count : `${count} · ${thousands.format(predictionCount)} predictions`;
   el('chart-count').textContent = showPairs ? `${thousands.format(chartRows.length / 2)} paired images` : countLabel;
   el('chart-note').textContent = '';
 
   if (!Object.keys(shelves).length || !chartRows.length || !window.vegaEmbed) {
     if (!data.length) host.textContent = 'No images match the current filters.';
+    else if (!encodedRows.length) host.textContent = 'Edge density values are unavailable for the filtered images.';
     else if (!chartRows.length) host.textContent = 'No images have both predictions in the same panel.';
     else if (!Object.keys(shelves).length) host.textContent = 'Add a field to start the view.';
     else host.textContent = 'The chart libraries could not load. The prediction table is still available.';
@@ -413,12 +425,16 @@ async function renderChart() {
 function renderTable() {
   const bounds = Object.entries(chartBrush);
   const selected = bounds.length ? new Set(data.filter(row =>
-    bounds.every(([key, [lo, hi]]) => row[key] >= lo && row[key] <= hi)
+    bounds.every(([key, [lo, hi]]) => row[key] != null && row[key] >= lo && row[key] <= hi)
   ).map(row => row.image_id)) : null;
   const rows = selected ? cohort.filter(row => selected.has(row.image_id)) : cohort.slice();
   const {key, ascending} = sort;
+  const [, type, order] = fields[key];
   rows.sort((a, b) => {
-    const comparison = typeof a[key] === 'number' ? a[key] - b[key] : collator.compare(a[key], b[key]);
+    if (a[key] == null) return b[key] == null ? 0 : 1;
+    if (b[key] == null) return -1;
+    const comparison = type === 'quantitative' ? a[key] - b[key] : order
+      ? order.indexOf(a[key]) - order.indexOf(b[key]) : collator.compare(a[key], b[key]);
     return ascending ? comparison : -comparison;
   });
   for (const [index, field] of tableFields.entries()) {
@@ -433,7 +449,7 @@ function renderTable() {
     for (const field of tableFields) {
       const td = document.createElement('td');
       const value = row[field];
-      td.textContent = typeof value === 'number' ? value.toFixed(2) : value;
+      td.textContent = typeof value === 'number' ? value.toFixed(field === 'edge_density' ? 4 : 2) : value ?? '—';
       tr.append(td);
     }
     return tr;
@@ -466,6 +482,18 @@ function setup() {
     new ResizeObserver(([entry]) => {
       window.parent.postMessage({performanceChartHeight: entry.contentRect.height}, location.origin);
     }).observe(document.querySelector('.comparison'));
+  }
+  if (performanceOnly && availableFields.includes('edge_density_cell')) {
+    const picker = el('performance-columns');
+    const choices = picker.querySelectorAll('button');
+    picker.hidden = false;
+    for (const choice of choices) {
+      choice.addEventListener('click', () => {
+        if (shelves.column.field === choice.dataset.column) return;
+        setShelf('column', choice.dataset.column);
+        for (const option of choices) option.setAttribute('aria-pressed', String(option === choice));
+      });
+    }
   }
   for (const key of tableFields) {
     const heading = document.createElement('th');
@@ -543,6 +571,9 @@ async function load() {
       {...row, source: 'TRIBE v2', predicted_pc: row.tribe_prediction, absolute_error: row.tribe_absolute_error},
       {...row, source: 'Metadata', predicted_pc: row.metadata_prediction, absolute_error: row.metadata_absolute_error}
     ]);
+    availableFields = Object.keys(fields).filter(field =>
+      !edgeFields.includes(field) || images.some(row => row[field] != null));
+    tableFields = tableColumns.filter(field => availableFields.includes(field));
     layout = el('layout').value;
     setup();
     renderFields();

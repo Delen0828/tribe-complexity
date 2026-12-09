@@ -2,6 +2,8 @@
 
 Explore simulated whole-brain fMRI responses to images. MASSVIS provides charts and infographics with saved TRIBE v2 predictions. Choose a grouping variable on the **X axis** and optionally another on the **Y axis**. Each cell shows the group mean or difference from the dataset mean for that combination. Select a cell to browse its images.
 
+Response maps use zero-centered linear color scales in TRIBE v2 model units. Group means use −0.5 to +0.5, and differences from the dataset mean use −0.2 to +0.2. Each range is fixed across variables, datasets, and cortical views. Values outside the display range use the endpoint colors.
+
 ## Start the lab
 
 From the repository root, use Python 3.11 to set up the lab.
@@ -28,6 +30,14 @@ Select **IVC complexity** on either axis. The lab uses the Pad scores in Pad mod
 The calculation uses four entropy and seven PNG compression features with the authors' original training coefficients. Both modes use a 375 × 375 image. **Pad** preserves the aspect ratio and fills the margins with white. **Fit** stretches the image to 1:1 and fills the square with the chart. Pillow's PNG byte counts can differ from MATLAB's. [Zhou et al., Neural dissociation between computational and subjective image complexity](https://doi.org/10.1037/aca0000605)
 
 Run `python -m web.ivc --mode pad` to write `asset/data/massvis/annotations/output/ivc.csv` or `python -m web.ivc --mode fit` to write `ivc_fit.csv` beside it. Both commands use the verified MASSVIS images or cached inputs.
+
+## Edge density
+
+Select **Edge density** on either axis to group the full MASSVIS selection into Low, Mid and High thirds. **Numeric value** uses the continuous 0–1 fraction, and the MASSVIS explorer plots it as a percentage with a marker for the selected image. Pad and Fit use the same source-image scores.
+
+The calculation takes the first frame of each verified image, composites transparency over white, and resizes the grayscale image to 375 pixels on the longest side at its original aspect ratio. Canny uses a Gaussian sigma of 1 pixel and fixed thresholds of 0.10 and 0.20 on the 0–1 grayscale scale. Edge density is the detected edge-pixel count divided by all pixels in the resized image. [What Makes a Visualization Image Complex?](https://people.cs.nott.ac.uk/blaramee/research/visImage/complexity/chu25what.pdf#page=3) · [scikit-image Canny documentation](https://scikit-image.org/docs/stable/api/skimage.feature.html#skimage.feature.canny)
+
+To regenerate `asset/data/massvis/annotations/output/edge_density.csv`, install `.[edge-density]` and run `python -m web.edge_density`.
 
 ## Prepare MASSVIS for TRIBE v2
 

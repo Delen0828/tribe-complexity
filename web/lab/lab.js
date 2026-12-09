@@ -304,7 +304,7 @@ function mapCard(cell, label, query, image) {
   return card;
 }
 
-function renderMaps({axes, cells, limit}, query, images) {
+function renderMaps({axes, cells, limit, color_scale: colorScale}, query, images) {
   const maps = el('maps');
   const matrix = query.y ? mapMatrix(maps, axes.x) : null;
   const populated = cells.filter(cell => cell.count);
@@ -333,9 +333,25 @@ function renderMaps({axes, cells, limit}, query, images) {
       if (cell === active) selectActive = select;
     }
   }
-  el('scale-low').textContent = '−' + limit.toPrecision(3);
-  el('scale-high').textContent = '+' + limit.toPrecision(3);
-  el('scale').hidden = false;
+  const percentile = colorScale === 'percentile';
+  const title = percentile ? 'Response percentile' : 'Response (model units)';
+  const low = percentile ? '−1%' : '−' + Number(limit.toPrecision(3));
+  const high = percentile ? '+1%' : '+' + Number(limit.toPrecision(3));
+  let description = percentile
+    ? 'Response percentiles across this grid. Lowest 1%, median, highest 1%.'
+    : `${title} from ${low} to ${high}`;
+  if (colorScale === 'fixed-model-units') {
+    description += '. The scale is shared across maps in this response mode. Values outside the range use the endpoint colors.' +
+      ' One model unit corresponds to one standard deviation on the model’s training scale.';
+  }
+  el('scale-title').textContent = title;
+  el('scale-low').textContent = low;
+  el('scale-middle').textContent = percentile ? '50th' : '0';
+  el('scale-high').textContent = high;
+  const scale = el('scale');
+  scale.title = description;
+  scale.setAttribute('aria-label', description);
+  scale.hidden = false;
   selectActive();
 }
 
@@ -360,6 +376,7 @@ function renderStimuli() {
   const end = Math.min(shown + 18, gallery.length);
   const scores = [];
   if (galleryAxes.includes('ivc')) scores.push(['ivc_score', 'IVC score', 3, '']);
+  if (galleryAxes.includes('edge_density')) scores.push(['edge_density', 'Edge density', 2, '%', 100]);
   if (!scores.length || galleryAxes.includes('complexity')) {
     scores.push(['score', 'Complexity rating', 1, ' / 100']);
   }
@@ -376,11 +393,11 @@ function renderStimuli() {
     const label = document.createElement('strong');
     label.textContent = row.filename;
     link.append(image, label);
-    for (const [field, name, precision, suffix] of scores) {
+    for (const [field, name, precision, suffix, scale = 1] of scores) {
       const value = row[field];
       if (!Number.isFinite(value)) continue;
       const score = document.createElement('small');
-      score.textContent = `${name} ${value.toFixed(precision)}${suffix}`;
+      score.textContent = `${name} ${(value * scale).toFixed(precision)}${suffix}`;
       link.append(score);
     }
     el('stimuli').append(link);

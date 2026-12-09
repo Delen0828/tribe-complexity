@@ -16,17 +16,23 @@ import threading
 import webbrowser
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
-from web.analysis import aggregate_xy
+import numpy as np
+
+from stimulus_brain._io import read_json
+from web.analysis import RESPONSE_COLOR_LIMITS, aggregate_xy
 from web.evaluation import cuda_backend, evaluate
 from web.lab import MAX_FORM_BYTES, UPLOAD_ID, UPLOAD_PATH, UploadError, Uploads, parse_upload
-from web.massvis import (CATEGORIES, CACHE_FOLDERS, MASSVIS_PATH, ORIGINAL_IMAGE_PATH, RECOVERED,
-                         explorer_annotations, fit_manifest, load_cached, massvis_outputs)
+from web.massvis import (CATEGORIES, CACHE_FOLDERS, EDGE_DENSITY_PATH, MASSVIS_PATH,
+                         ORIGINAL_IMAGE_PATH, RECOVERED, SELECTION_PATH, complexity_relationship,
+                         explorer_annotations, fit_manifest, load_cached, massvis_outputs,
+                         read_image_scores)
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS_MIME = 'application/x-ndjson'
 COMPARISON_PATH = 'VSS-study/outputs/source-comparison/predictions.csv'
 PUBLIC_ASSETS = re.compile(
-    r'web/lab/(?:index\.html|lab\.(?:css|js)|(?:interpretability|massvis-explorer|prediction-comparison)\.(?:html|css|js)'
+    r'web/lab/(?:index\.html|lab\.(?:css|js)|'
+    r'(?:interpretability|massvis-explorer|massvis-relationship|prediction-comparison)\.(?:html|css|js)'
     r'|prediction-comparison-chart\.js)'
     rf'|(?:asset/)?{ORIGINAL_IMAGE_PATH}'
     rf'|(?:asset/)?{MASSVIS_PATH}/(?:{"|".join(CACHE_FOLDERS)})/inputs/\d+\.png'
@@ -60,20 +66,41 @@ class Visualizer:
     def prediction_comparison(self):
         columns = ('ivc', 'observed_pc', 'tribe_prediction', 'metadata_prediction',
                    'tribe_absolute_error', 'metadata_absolute_error')
+        edge_scores = {}
+        edge_path = self.root / EDGE_DENSITY_PATH
+        outputs = massvis_outputs(self.root)
+        if edge_path.is_file() and outputs is not None:
+            population = read_json(outputs / SELECTION_PATH)['rows']
+            scores = read_image_scores(edge_path, population, 'edge_density', require_complete=False)
+            edge_scores = {f'{index}.png': score for index, score in scores.items()}
+
+        predictions = []
         with (self.root / COMPARISON_PATH).open(encoding='utf-8', newline='') as file:
-            predictions = []
             for row in csv.DictReader(file):
                 ivc_cell, pc_cell = row['evaluation_cell'].split(' / ')
                 predictions.append(dict(
                     image_id=row['image_id'], category=CATEGORIES.get(row['category'], row['category']),
                     ivc_cell=ivc_cell.removesuffix(' IVC'), pc_cell=pc_cell.removesuffix(' PC'),
+                    edge_density=edge_scores.get(row['image_id']), edge_density_cell=None,
                     group=row['group'] or 'Middle cells', fold=int(row['fold']),
                     bar='Yes' if row['bar'] == '1' else 'No', map='Yes' if row['map'] == '1' else 'No',
                     background_color='Yes' if row['background_color'] == '1' else 'No',
                     multi_panel='Yes' if row['multi_panel'] == '1' else 'No',
                     **{key: float(row[key]) for key in columns},
                 ))
-            return predictions
+
+        # Use each fold's training images to set cutoffs, as for the saved IVC cells.
+        scored = [row for row in predictions if row['edge_density'] is not None]
+        for fold in {row['fold'] for row in scored}:
+            training = [row['edge_density'] for row in scored if row['fold'] != fold]
+            if not training:
+                continue
+            lower, upper = np.quantile(training, [1 / 3, 2 / 3], method='linear')
+            for row in scored:
+                if row['fold'] == fold:
+                    value = row['edge_density']
+                    row['edge_density_cell'] = 'Low' if value < lower else 'High' if value > upper else 'Middle'
+        return predictions
 
     def load(self, dataset, progress=None, *, revision=None):
         if dataset in ('massvis', 'massvis_all', 'massvis_fit'):
@@ -119,17 +146,19 @@ class Visualizer:
 
     def analysis(self, dataset, x, y, statistic, *, revision=None):
         metadata, maps = self.load(dataset, revision=revision)
-        key = hashlib.sha256(json.dumps(['v2', metadata['revision'], dataset, x, y, statistic]).encode()).hexdigest()
+        limit = RESPONSE_COLOR_LIMITS.get(statistic)
+        identity = ['response-model-units-v1', limit, metadata['revision'], dataset, x, y, statistic]
+        key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
         with self.lock:
             if key not in self.grids:
-                grid = aggregate_xy(metadata['rows'], maps, metadata['attributes'], x, y, statistic)
-                self.grids[key] = grid
+                self.grids[key] = aggregate_xy(metadata['rows'], maps, metadata['attributes'], x, y, statistic)
             grid = self.grids[key]
             self.grids.move_to_end(key)
             while len(self.grids) > 4:
                 self.grids.popitem(last=False)
         cells = [{k: v for k, v in cell.items() if k != 'values'} for cell in grid['cells']]
-        return dict(id=key, revision=metadata['revision'], axes=grid['axes'], cells=cells, limit=grid['limit'])
+        return dict(id=key, revision=metadata['revision'], axes=grid['axes'], cells=cells,
+                    limit=grid['limit'], color_scale='fixed-model-units')
 
     def render(self, grid_id, x, y, views, source=None):
         if views not in ('inferior', 'four', 'all'):
@@ -170,7 +199,8 @@ class Visualizer:
                 try:
                     spec = fig.add_gridspec(rows, columns, hspace=0, wspace=0)
                     for i, (hemi, view) in enumerate(panels):
-                        ax = brain(fig, spec[i // columns, i % columns], fs, cell['values'], hemi, view, grid['limit'])
+                        ax = brain(fig, spec[i // columns, i % columns], fs, cell['values'], hemi, view,
+                                   grid['limit'])
                         if views == 'inferior':
                             ax.set_title('')
                     fig.subplots_adjust(left=0, right=1, top=.96, bottom=0)
@@ -316,6 +346,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.reply(self.visualizer.catalog())
             elif url.path == '/api/lab/massvis-explorer':
                 self.reply(explorer_annotations(self.visualizer.root))
+            elif url.path == '/api/lab/massvis-relationship':
+                self.reply(complexity_relationship(self.visualizer.root, query.get('metric', 'ivc')))
             elif url.path == '/api/lab/prediction-comparison':
                 self.reply(self.visualizer.prediction_comparison())
             elif url.path == '/api/report':

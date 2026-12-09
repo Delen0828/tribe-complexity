@@ -176,7 +176,9 @@ export function buildChart(shelves, requestedMark, fields, rows, layout, availab
     const id = JSON.stringify([field, aggregate, bin]);
     if ((!field && !aggregate) || usedFields.has(id)) continue;
     usedFields.add(id);
-    encoding.tooltip.push({field, type, title, aggregate, bin, ...(type === 'quantitative' ? {format: '.2~f'} : {})});
+    const tooltip = {field, type, title, aggregate, bin};
+    if (type === 'quantitative') tooltip.format = field === 'edge_density' ? '.4~f' : '.2~f';
+    encoding.tooltip.push(tooltip);
   }
 
   const markStyle = {type: mark, color: '#087d75', clip: true};

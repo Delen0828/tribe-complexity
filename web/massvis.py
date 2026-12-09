@@ -19,6 +19,7 @@ SELECTION_PATH = 'massvis_all/selection.json'
 FIT_PATH = f'massvis_fit/{MANIFEST_NAME}'
 IVC_PATH = 'asset/data/massvis/annotations/output/ivc.csv'
 IVC_FIT_PATH = 'asset/data/massvis/annotations/output/ivc_fit.csv'
+EDGE_DENSITY_PATH = 'asset/data/massvis/annotations/output/edge_density.csv'
 CACHE_FOLDERS = ('massvis_all', 'complexity_comparison/completed', 'massvis_sample',
                  'gpu_smoke', 'complexity_comparison/recovered_run')
 RECOVERED = 'complexity_comparison/recovered'
@@ -59,7 +60,7 @@ COUNTS = ('charts', 'colors', 'quantitative', 'categorical', 'chart_types')
 CATEGORIES = {'G': 'Government', 'I': 'Infographic', 'N': 'News', 'S': 'Science'}
 
 
-def describe(rows, population, ivc_scores=None):
+def describe(rows, population, ivc_scores=None, edge_scores=None):
     scores = {row['index']: row['score'] for row in population}
     if not scores or not all(math.isfinite(value) and 0 <= value <= 100 for value in scores.values()):
         raise ValueError('Invalid perceived complexity scores')
@@ -79,18 +80,29 @@ def describe(rows, population, ivc_scores=None):
             definitions.append(dict(key=key, label=label, kind=kind))
     rows = [dict(row, attributes=dict(row['attributes'], complexity=perceived[row['index']]))
             for row in rows]
-    if ivc_scores:
-        groups = tertile_membership(ivc_scores)
-        definitions.insert(1, dict(key='ivc', label='IVC complexity', kind='tertile',
-                                   values=TERTILE_LABELS, numeric_field='ivc_score'))
+    image_metrics = []
+    for key, label, field, values in (('ivc', 'IVC complexity', 'ivc_score', ivc_scores),
+                                      ('edge_density', 'Edge density', 'edge_density', edge_scores)):
+        if not values:
+            continue
+        groups = tertile_membership(values)
+        image_metrics.append(dict(key=key, label=label, kind='tertile',
+                                  values=TERTILE_LABELS, numeric_field=field))
         for row in rows:
             index = row['index']
-            row['attributes']['ivc'] = groups[index]
-            row['ivc_score'] = ivc_scores[index]
+            row['attributes'][key] = groups[index]
+            row[field] = values[index]
+    definitions[1:1] = image_metrics
     return rows, definitions
 
 
-def read_ivc_scores(path, population, *, require_complete=True):
+def image_score_paths(root, resize_mode='pad'):
+    paths = {'ivc_score': root / (IVC_FIT_PATH if resize_mode == 'fit' else IVC_PATH),
+             'edge_density': root / EDGE_DENSITY_PATH}
+    return {field: path for field, path in paths.items() if path.is_file()}
+
+
+def read_image_scores(path, population, field, *, require_complete=True):
     expected = {row['index']: row['sha256'] for row in population}
     scores = {}
     with path.open(newline='', encoding='utf-8') as handle:
@@ -98,9 +110,10 @@ def read_ivc_scores(path, population, *, require_complete=True):
             index = int(row['index'])
             if expected.get(index) != row['source_sha256']:
                 continue
-            score = float(row['ivc_score'])
-            if index in scores or not math.isfinite(score):
-                raise ValueError(f'Invalid IVC score for MASSVIS image {index}')
+            score = float(row[field])
+            if (index in scores or not math.isfinite(score)
+                    or (field == 'edge_density' and not 0 <= score <= 1)):
+                raise ValueError(f'Invalid {field} for MASSVIS image {index}')
             scores[index] = score
     # Analysis ranks against the full selection so groups are stable as predictions arrive.
     return scores if not require_complete or scores.keys() == expected.keys() else None
@@ -111,13 +124,32 @@ def massvis_outputs(root):
                  if (root / path / SELECTION_PATH).is_file()), None)
 
 
-def explorer_annotations(root):
+def scored_annotations(root):
     labels = root / 'asset' / ANNOTATIONS_PATH
     if not labels.is_file():
         labels = root / ANNOTATIONS_PATH
     if not labels.is_file():
         raise FileNotFoundError('MASSVIS annotations are unavailable. Extract the asset bundle described in README.md.')
 
+    with labels.open(encoding='utf-8') as file:
+        rows = json.load(file)
+    scores = {}
+    paths = image_score_paths(root)
+    outputs = massvis_outputs(root)
+    if paths and outputs is not None:
+        population = read_json(outputs / SELECTION_PATH)['rows']
+        scores = {field: read_image_scores(path, population, field, require_complete=False)
+                  for field, path in paths.items()}
+    ivc_scores = scores.get('ivc_score', {})
+    edge_scores = scores.get('edge_density', {})
+    for row in rows:
+        row['ivc_score'] = ivc_scores.get(row['index'])
+        row['edge_density'] = edge_scores.get(row['index'])
+    return rows
+
+
+def explorer_annotations(root):
+    rows = scored_annotations(root)
     cached = {}
     folders = (*(f'{name}/inputs' for name in CACHE_FOLDERS), RECOVERED)
     for location in MASSVIS_PATHS:
@@ -127,16 +159,7 @@ def explorer_annotations(root):
                 if image.stem.isdecimal() and image.is_file() and image.resolve() == image:
                     cached.setdefault(int(image.stem), (image, folder == RECOVERED))
 
-    with labels.open(encoding='utf-8') as file:
-        rows = json.load(file)
-    ivc_scores = {}
-    ivc_path = root / IVC_PATH
-    outputs = massvis_outputs(root)
-    if ivc_path.is_file() and outputs is not None:
-        population = read_json(outputs / SELECTION_PATH)['rows']
-        ivc_scores = read_ivc_scores(ivc_path, population, require_complete=False)
     for row in rows:
-        row['ivc_score'] = ivc_scores.get(row['index'])
         original = row['image_path']
         image, recovered = cached.get(row['index'], (None, False))
         if original and re.fullmatch(ORIGINAL_IMAGE_PATH, original):
@@ -149,6 +172,46 @@ def explorer_annotations(root):
         if recovered:
             row['image_match'] = 'recovered'
     return rows
+
+
+def complexity_relationship(root, metric):
+    from scipy.stats import linregress, t
+
+    variables = {'ivc': ('IVC complexity', 'ivc_score', 1),
+                 'edge_density': ('Edge density', 'edge_density', 100)}
+    if metric not in variables:
+        raise ValueError('Choose IVC complexity or edge density.')
+    label, field, scale = variables[metric]
+    rows = scored_annotations(root)
+    points = []
+    for row in rows:
+        x = row[field]
+        y = row.get('mean_human_complexity_rating')
+        if x is not None and y is not None and math.isfinite(x) and math.isfinite(y):
+            points.append(dict(index=row['index'], x=x * scale, y=y))
+
+    result = dict(label=label, unit='%' if scale == 100 else '', points=points,
+                  total_count=len(rows), fit=None)
+    if len(points) < 2:
+        return result
+    x = [point['x'] for point in points]
+    y = [point['y'] for point in points]
+    if min(x) == max(x):
+        return result
+
+    if min(y) == max(y):
+        result['fit'] = dict(slope=0.0, intercept=y[0], r=None, r_squared=None,
+                             p_value=None, slope_ci=None)
+    else:
+        fit = linregress(x, y)
+        degrees = len(points) - 2
+        margin = float(t.ppf(0.975, degrees) * fit.stderr) if degrees else None
+        result['fit'] = dict(slope=float(fit.slope), intercept=float(fit.intercept),
+                             r=float(fit.rvalue), r_squared=float(fit.rvalue ** 2),
+                             p_value=float(fit.pvalue) if degrees else None,
+                             slope_ci=[float(fit.slope) - margin, float(fit.slope) + margin]
+                             if margin is not None else None)
+    return result
 
 
 def fit_manifest(root):
@@ -194,6 +257,16 @@ def verified_image_source(root, row, cached_inputs):
         if path.is_file() and sha256(path) == expected:
             return path, expected
     raise ValueError(f'No verified image for MASSVIS image {row["index"]}: {row["filename"]}')
+
+
+def read_still_rgb(source):
+    from PIL import Image
+
+    with Image.open(source) as image:
+        rgba = image.convert('RGBA')
+    white = Image.new('RGBA', rgba.size, 'white')
+    white.alpha_composite(rgba)
+    return white.convert('RGB')
 
 
 def read_cached_response(row, path, receipt_path, selection, *, full=False):
@@ -308,12 +381,13 @@ def load_cached(root, snapshot, progress=None, *, resize_mode='pad'):
                 track(image)
                 track(image.with_suffix('.json'))
     maps_revision = hashlib.sha256(json.dumps(['massvis-v1', resize_mode, file_stats]).encode()).hexdigest()
-    ivc_path = root / (IVC_FIT_PATH if resize_mode == 'fit' else IVC_PATH)
-    ivc_available = ivc_path.is_file()
+    score_paths = image_score_paths(root, resize_mode)
     fingerprint = maps_revision
-    if ivc_available:
-        track(ivc_path)
-        fingerprint = hashlib.sha256(json.dumps([maps_revision, file_stats[-1]]).encode()).hexdigest()
+    if score_paths:
+        start = len(file_stats)
+        for path in score_paths.values():
+            track(path)
+        fingerprint = hashlib.sha256(json.dumps([maps_revision, *file_stats[start:]]).encode()).hexdigest()
     if snapshot is not None and snapshot[0]['revision'] == fingerprint:
         return snapshot
     if resize_mode == 'fit':
@@ -325,8 +399,8 @@ def load_cached(root, snapshot, progress=None, *, resize_mode='pad'):
             raise ValueError(f'MASSVIS image is outside the lab directory: {image}')
         rows.append(dict(index=row['index'], score=row['score'], filename=row['filename'],
                          attributes=row['attributes'], image=path[len(root_prefix) - 1:]))
-    ivc_scores = read_ivc_scores(ivc_path, population) if ivc_available else None
-    rows, attributes = describe(rows, population, ivc_scores)
+    scores = {field: read_image_scores(path, population, field) for field, path in score_paths.items()}
+    rows, attributes = describe(rows, population, scores.get('ivc_score'), scores.get('edge_density'))
     count, selected = len(rows), len(population)
     cache = root / 'run/tribe/cache/visualizer' / f'massvis-{resize_mode}.f32'
     maps = load_maps(cache, maps_revision, predictions, selection, progress)

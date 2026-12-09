@@ -16,7 +16,7 @@ from scipy.ndimage import convolve1d
 from stimulus_brain._encoder import RESIZE_MODES
 from stimulus_brain._io import atomic_output, read_json
 from web.massvis import (IVC_FIT_PATH, IVC_PATH, SELECTION_PATH, cached_image_sources,
-                         massvis_outputs, verified_image_source)
+                         massvis_outputs, read_still_rgb, verified_image_source)
 
 CANVAS_SIZE = (375, 375)
 GRAY_WEIGHTS = (0.298936, 0.587043, 0.114021)
@@ -28,11 +28,7 @@ INTERCEPT = -5.140
 
 
 def rgb_canvas(source, mode='pad'):
-    with Image.open(source) as image:
-        rgba = image.convert('RGBA')
-    white = Image.new('RGBA', rgba.size, 'white')
-    white.alpha_composite(rgba)
-    rgb = white.convert('RGB')
+    rgb = read_still_rgb(source)
     if mode == 'fit':
         return rgb.resize(CANVAS_SIZE, Image.Resampling.LANCZOS)
     if mode != 'pad':

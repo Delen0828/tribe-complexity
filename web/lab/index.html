@@ -118,7 +118,7 @@
           </div>
           <div id="saved-performance" hidden>
             <p class="help">Saved MASSVIS Ridge results · Shared held-out folds</p>
-            <iframe id="performance-chart" title="Absolute error by prediction source, IVC cell, and PC cell" height="670"></iframe>
+            <iframe id="performance-chart" title="Held-out absolute error by prediction source and complexity group" height="670"></iframe>
           </div>
           <details id="trained-performance" class="performance-details" hidden>
             <summary>Test metrics from Train and test</summary>
@@ -133,10 +133,10 @@
               <h2 id="results-heading">Whole-brain responses</h2>
               <p class="help" id="results-description" hidden></p>
             </div>
-            <div id="scale" class="scale" hidden>
-              <span>Response (model units)</span>
+            <div id="scale" class="scale" role="img" hidden>
+              <span id="scale-title"></span>
               <div class="gradient"></div>
-              <div class="scale-values"><span id="scale-low"></span><span>0</span><span id="scale-high"></span></div>
+              <div class="scale-values"><span id="scale-low"></span><span id="scale-middle"></span><span id="scale-high"></span></div>
             </div>
           </div>
           <p id="analysis-status" class="help" role="status"></p>

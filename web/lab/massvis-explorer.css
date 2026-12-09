@@ -9,6 +9,8 @@ aside > * + * {margin-top: 10px}
 .score-heading {display: flex; align-items: center; justify-content: space-between; gap: 12px}
 .score-heading h2 {font-size: 1rem; margin: 0 0 4px; padding: 0; border: 0}
 .score-heading strong {font-size: 2rem; letter-spacing: -.04em; font-variant-numeric: tabular-nums}
+.score-detail {display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: .8125rem; font-weight: 650; text-decoration: none; white-space: nowrap}
+.score-detail:hover {background: #eaf0fc; border-color: #b1bfce}
 .score-subtitle {font-size: .875rem; color: #52667d}
 .histogram {display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible}
 .hist-grid {stroke: #e3e9ef; stroke-width: 1}
@@ -26,7 +28,8 @@ aside > * + * {margin-top: 10px}
 .chart-legend i {display: inline-block; width: 14px; height: 10px}
 .legend-bars {background: #b1bfce}.legend-line {border-left: 3px solid #154bbf; width: 4px !important}.legend-shade {background: #215bd52e; border: 1px solid #215bd555}
 .legend-ci {height: 8px !important; border-inline: 2px solid #954300; background: linear-gradient(#954300, #954300) center / 100% 2px no-repeat}
-#rating-spread,#ivc-summary {font-size: .75rem; color: #52667d; line-height: 1.5; margin: 10px 0 0}
+#rating-spread,#ivc-summary,#edge-density-summary {font-size: .75rem; color: #52667d; line-height: 1.5; margin: 10px 0 0}
+#edge-density-summary:empty {margin: 0}
 .dimension-note {font-size: .875rem; line-height: 1.4; color: #52667d; margin: 14px 0 10px}
 #dimensions {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start}
 .dimension {border: 1px solid var(--line); background: white; border-radius: 6px; overflow: hidden}

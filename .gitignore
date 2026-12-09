@@ -30,6 +30,7 @@ __pycache__/
 !/web/evaluation.py
 !/web/evaluation_cuda.py
 !/web/cortical.py
+!/web/edge_density.py
 !/web/ivc.py
 !/web/lab.py
 !/web/massvis.py

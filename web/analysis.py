@@ -5,6 +5,7 @@ from itertools import accumulate, combinations
 import numpy as np
 
 TERTILE_LABELS = {'low': 'Low', 'mid': 'Mid', 'high': 'High'}
+RESPONSE_COLOR_LIMITS = {'mean': 0.5, 'contrast': 0.2}
 
 
 def tertile_membership(scores):
@@ -90,7 +91,7 @@ def aggregate_xy(rows, maps, attributes, x, y='', statistic='mean'):
     definitions = {item['key']: item for item in attributes}
     if x not in definitions or (y and y not in definitions):
         raise ValueError('Unknown axis variable')
-    if statistic not in ('mean', 'contrast'):
+    if statistic not in RESPONSE_COLOR_LIMITS:
         raise ValueError('Unknown statistic')
     axes = dict(x=axis_groups(rows, definitions[x]),
                 y=axis_groups(rows, definitions[y] if y else None))
@@ -108,5 +109,4 @@ def aggregate_xy(rows, maps, attributes, x, y='', statistic='mean'):
                     values -= grand
             cells.append(dict(x=x_group['value'], y=y_group['value'], indices=indices,
                               count=len(indices), values=values))
-    limit = max(1e-12, max(float(np.abs(cell['values']).max()) for cell in cells if cell['count']))
-    return dict(axes=axes, cells=cells, limit=limit, x=x, y=y, statistic=statistic)
+    return dict(axes=axes, cells=cells, limit=RESPONSE_COLOR_LIMITS[statistic], x=x, y=y, statistic=statistic)

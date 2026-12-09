@@ -28,12 +28,15 @@
       <aside aria-label="Complexity and feature labels">
         <section class="score-panel" aria-labelledby="complexity-title">
           <div class="score-heading"><div><h2 id="complexity-title">Perceived complexity</h2></div><div><strong id="score"></strong><span> / 100</span></div></div>
-          <svg id="histogram" class="histogram" viewBox="0 0 560 180" role="group" aria-label="Distribution of mean complexity scores. Focus a bar to compare IVC scores or select it to open the visualization closest to the bin midpoint."></svg>
+          <svg id="histogram" class="histogram" viewBox="0 0 560 180" role="group" aria-label="Distribution of mean complexity scores. Focus a bar to compare IVC and edge density scores or select it to open the visualization closest to the bin midpoint."></svg>
           <div class="chart-legend"><span><i class="legend-bars"></i>All images</span><span><i class="legend-line"></i>Current mean</span><span><i class="legend-shade"></i>Mean ±1 SD</span></div>
           <p id="rating-spread"></p>
         </section>
         <section class="score-panel" aria-labelledby="ivc-title">
-          <div class="score-heading"><h2 id="ivc-title">IVC complexity</h2><div id="ivc-current"><span>Current image </span><strong id="ivc-score"></strong></div></div>
+          <div class="score-heading">
+            <div><h2 id="ivc-title">IVC complexity</h2><a class="score-detail" href="massvis-relationship.html?metric=ivc" target="_blank" rel="noopener" aria-label="Open IVC complexity scatter plot in a new tab">Scatter plot <span aria-hidden="true">↗</span></a></div>
+            <div id="ivc-current"><span>Current image </span><strong id="ivc-score"></strong></div>
+          </div>
           <svg id="ivc-histogram" class="histogram" viewBox="0 0 560 180" role="img" aria-label="Distribution of IVC complexity scores" aria-describedby="ivc-summary"></svg>
           <div class="chart-legend" id="ivc-legend">
             <span><i class="legend-bars"></i>Images with IVC scores</span>
@@ -43,6 +46,21 @@
             <span id="ivc-ci-legend" hidden><i class="legend-ci"></i>95% CI for median</span>
           </div>
           <p id="ivc-summary" role="status"></p>
+        </section>
+        <section class="score-panel" aria-labelledby="edge-density-title">
+          <div class="score-heading">
+            <div><h2 id="edge-density-title">Edge density</h2><a class="score-detail" href="massvis-relationship.html?metric=edge_density" target="_blank" rel="noopener" aria-label="Open edge density scatter plot in a new tab">Scatter plot <span aria-hidden="true">↗</span></a></div>
+            <div id="edge-density-current" hidden><span>Current image </span><strong id="edge-density-score"></strong></div>
+          </div>
+          <svg id="edge-density-histogram" class="histogram" viewBox="0 0 560 180" role="img" aria-label="Distribution of the percentage of image pixels detected as edges" aria-describedby="edge-density-summary" hidden></svg>
+          <div class="chart-legend" id="edge-density-legend" hidden>
+            <span><i class="legend-bars"></i>Images with edge density scores</span>
+            <span id="edge-density-current-legend"><i class="legend-line"></i>Current score</span>
+            <span id="edge-density-median-legend" hidden><i class="legend-line"></i>Bin median</span>
+            <span id="edge-density-sd-legend" hidden><i class="legend-shade"></i>Median ±1 SD</span>
+            <span id="edge-density-ci-legend" hidden><i class="legend-ci"></i>95% CI for median</span>
+          </div>
+          <p id="edge-density-summary" role="status"></p>
         </section>
         <div id="dimensions"></div>
       </aside>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MASSVIS · Complexity relationships</title>
+  <link rel="stylesheet" href="massvis-explorer.css">
+  <link rel="stylesheet" href="massvis-relationship.css">
+  <script src="massvis-relationship.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="./">SimuBrain <span>/ MASSVIS</span></a>
+    <nav aria-label="MASSVIS"><a href="massvis-explorer.html">← MASSVIS explorer</a></nav>
+  </header>
+  <main class="relationship">
+    <h1 id="relationship-title">Complexity relationships</h1>
+    <p id="relationship-status" role="status">Loading MASSVIS scores…</p>
+    <div class="relationship-layout" id="relationship-results" hidden>
+      <figure class="score-panel relationship-figure">
+        <svg id="scatter" class="relationship-chart" role="img" aria-labelledby="scatter-title" aria-describedby="scatter-description"></svg>
+        <figcaption class="chart-legend relationship-legend">
+          <span><i class="legend-point" aria-hidden="true"></i>One point per visualization</span>
+          <span id="fit-legend"><i class="legend-fit" aria-hidden="true"></i>Least-squares line</span>
+        </figcaption>
+      </figure>
+      <section class="score-panel regression-panel" aria-labelledby="regression-title">
+        <h2 id="regression-title">Linear regression</h2>
+        <p id="fit-equation"></p>
+        <dl id="regression-stats"></dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

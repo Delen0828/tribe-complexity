@@ -88,7 +88,7 @@ aside .help { margin-top: .6rem; }
 .panel-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: .8rem 1.15rem; }
 .panel-heading .help { margin-top: .35rem; }
 .scale { flex: 0 0 10.75rem; font: .75rem/1.4 ui-monospace, monospace; color: var(--muted); }
-.gradient { height: .45rem; margin: .2rem 0; border-radius: .2rem; background: linear-gradient(90deg, #053061, #4292c3, #f7f7f7, #d6604d, #67001f); }
+.gradient { height: .45rem; margin: .2rem 0; border-radius: .2rem; background: linear-gradient(90deg, #053061, #2166ac, #4393c3, #92c5de, #d1e5f0, #f7f7f7, #fddbc7, #f4a582, #d6604d, #b2182b, #67001f); }
 .scale-values { display: flex; justify-content: space-between; }
 #analysis-status:not(:empty) { margin-top: .8rem; }
 .map-grid { margin-top: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .65rem; }

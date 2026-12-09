@@ -1,0 +1,10 @@
+first,second,measure,points,lower_95,upper_95
+high,original,mean_prediction_difference,26.8425945,26.511693,27.1855774
+high,original,mean_abs_prediction_difference,26.9048131,26.5783314,27.2476133
+high,original,delta_mae,19.3101847,18.8762186,19.7449331
+low,original,mean_prediction_difference,9.8067163,9.61955579,9.99556637
+low,original,mean_abs_prediction_difference,9.9952698,9.81049703,10.1799095
+low,original,delta_mae,4.72601581,4.47739641,4.95924032
+high,low,mean_prediction_difference,17.0358782,16.7958718,17.2909415
+high,low,mean_abs_prediction_difference,17.2499639,17.0235367,17.4982498
+high,low,delta_mae,14.5841689,14.2954423,14.8778777

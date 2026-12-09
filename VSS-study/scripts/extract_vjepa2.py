@@ -94,12 +94,7 @@ def clip_manifest_digest(records):
     return hashlib.sha256(ordered_digests.encode()).hexdigest()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=RESIZE_MODES, default='pad')
-    mode = parser.parse_args().mode
-    output = FIT_OUTPUT if mode == 'fit' else OUTPUT
-    output.mkdir(parents=True, exist_ok=True)
+def load_encoder():
     spec = MODELS[VIDEO_REPO]
     assets = (ROOT / 'run/tribe/cache/huggingface/hub'
               / ('models--' + VIDEO_REPO.replace('/', '--')) / 'snapshots' / spec['revision'])
@@ -112,22 +107,38 @@ def main():
                                       local_files_only=True).to('cuda').eval()
     processor = AutoVideoProcessor.from_pretrained(assets, local_files_only=True, do_rescale=True)
     assert model.config.tubelet_size == FRAMES and model.config.hidden_size == DIMENSIONS
-    records = list(fit_clips() if mode == 'fit' else pad_clips())
+    return model, processor
+
+
+def encode_frames(model, processor, records, read_image, label, **geometry):
     features = np.empty((len(records), DIMENSIONS), dtype=np.float32)
     with ThreadPoolExecutor(max_workers=12) as pool, torch.inference_mode():
-        processed = pool.map(first_frame, records)
+        processed = pool.map(read_image, records)
         for start in range(0, len(features), BATCH_SIZE):
             end = min(start + BATCH_SIZE, len(features))
             videos = [[image] * FRAMES for image in (next(processed) for _ in range(end - start))]
-            inputs = processor(videos=videos, return_tensors='pt')
+            inputs = processor(videos=videos, return_tensors='pt', **geometry)
             pixels = inputs['pixel_values_videos'].to(device='cuda', dtype=torch.bfloat16)
             tokens = model.encoder(pixel_values_videos=pixels).last_hidden_state
             assert tokens.shape == (end - start, 256, DIMENSIONS)
             features[start:end] = tokens.float().mean(dim=1).cpu().numpy()
             if start == 0 or end % 512 == 0 or end == len(features):
-                print(f'Embedded {end:,}/{len(features):,} {mode.title()} clips', flush=True)
+                print(f'Embedded {end:,}/{len(features):,} {label}', flush=True)
 
     assert np.isfinite(features).all()
+    return features
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=RESIZE_MODES, default='pad')
+    mode = parser.parse_args().mode
+    output = FIT_OUTPUT if mode == 'fit' else OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
+    spec = MODELS[VIDEO_REPO]
+    model, processor = load_encoder()
+    records = list(fit_clips() if mode == 'fit' else pad_clips())
+    features = encode_frames(model, processor, records, first_frame, f'{mode.title()} clips')
     with atomic_output(output / 'vjepa2_embeddings.npz', 'wb') as handle:
         np.savez(handle, index=np.array([r[0] for r in records]), embeddings=features)
     info = dict(model=VIDEO_REPO, revision=spec['revision'], files=spec['files'],

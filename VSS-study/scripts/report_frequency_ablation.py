@@ -62,26 +62,28 @@ def parity_plot(frame, summary, destination):
     save(figure, destination, 'predicted_vs_rated')
 
 
-def paired_prediction_plot(frame, destination):
+def paired_prediction_plot(frame, destination, *, name='predicted_vs_original', title=None):
     predictions = frame[[f'{name}_prediction' for name in CONDITIONS]].to_numpy()
     limits = (np.floor(predictions.min() / 20) * 20, np.ceil(predictions.max() / 20) * 20)
     original = frame['original_prediction']
     figure, axes = plt.subplots(1, 2, figsize=(9.2, 4.9), layout='constrained',
                                sharex=True, sharey=True)
-    for axis, name in zip(axes, BANDS):
-        perturbed = frame[f'{name}_prediction']
+    for axis, band in zip(axes, BANDS):
+        perturbed = frame[f'{band}_prediction']
         change = (perturbed - original).mean()
-        axis.scatter(original, perturbed, color=COLORS[name], s=8, alpha=.22,
+        axis.scatter(original, perturbed, color=COLORS[band], s=8, alpha=.22,
                      linewidths=0, rasterized=True)
         axis.plot(limits, limits, color='#456079', ls='--', lw=1, label='No change')
         axis.set(xlim=limits, ylim=limits, aspect='equal')
-        axis.set_title(f'{LABELS[name]}\nMean change {change:+.1f} points', loc='left', pad=9)
+        axis.set_title(f'{LABELS[band]}\nMean change {change:+.1f} points', loc='left', pad=9)
         axis.grid(color='#d9e0e8', linewidth=.6)
         axis.set_axisbelow(True)
     axes[0].legend(loc='lower right', frameon=False)
+    if title:
+        figure.suptitle(title)
     figure.supylabel('Prediction for the same chart with noise (points)')
     figure.supxlabel('Prediction for the original chart (points)')
-    save(figure, destination, 'predicted_vs_original')
+    save(figure, destination, name)
 
 
 def paired_prediction_edge_density_plot(frame, destination):

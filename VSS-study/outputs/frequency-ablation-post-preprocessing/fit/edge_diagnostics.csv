@@ -1,0 +1,4 @@
+condition,mean_canny_density_pct,edge_only_mae,mean_canny_delta_pp,mean_luma_rms,mean_luma_change,mean_in_band_power,mean_power_above_0_06,pearson_edge_delta_vs_pc_shift,spearman_edge_delta_vs_pc_shift,edge_only_mean_shift
+original,13.8171437,16.3579131,,,,,,,,
+high,33.170096,38.9107616,19.3529524,0.155007612,-0.0390837252,0.911021814,0.967030144,0.559117621,0.593372593,38.8090459
+low,15.2127914,17.2326288,1.39564777,0.155007851,-0.039162122,0.896605502,0.0520737585,0.280869174,0.282606567,2.7983715

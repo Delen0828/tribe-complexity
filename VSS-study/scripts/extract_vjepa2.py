@@ -50,7 +50,7 @@ def pad_clips():
         yield index, signal.parent.joinpath('inputs', *suffix), prepared['video_sha256']
 
 
-def fit_clips():
+def fit_archive():
     manifest = ROOT / 'run/tribe/prepared/massvis_fit/prepared.json'
     stimuli, source_hashes, mode, manifest_hash = load_prepared_stimuli(manifest)
     responses = fit_manifest(ROOT)
@@ -60,7 +60,11 @@ def fit_clips():
     if (mode != 'fit' or run['encoding'].get('prepared_manifest_sha256') != manifest_hash
             or run['source_hashes'] != source_hashes):
         raise ValueError('The Fit TRIBE responses and V-JEPA 2 input clips must share a manifest.')
-    clips = {item.id: item for item in stimuli}
+    return {item.id: item for item in stimuli}, responses, run
+
+
+def fit_clips():
+    clips, _, _ = fit_archive()
     selection = read_json(massvis_outputs(ROOT) / SELECTION_PATH)
     seen = set()
     for row in sorted(selection['rows'], key=lambda row: row['index']):

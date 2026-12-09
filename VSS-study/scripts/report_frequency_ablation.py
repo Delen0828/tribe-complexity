@@ -4,13 +4,14 @@ import matplotlib
 matplotlib.use('Agg')
 
 from matplotlib import pyplot as plt
+from matplotlib.collections import LineCollection
 from matplotlib.colors import LogNorm
+from matplotlib.lines import Line2D
 import numpy as np
 from PIL import Image
 
-from prepare_frequency_ablation import BANDS, CONDITIONS, DATA, EXAMPLES, sources
+from prepare_frequency_ablation import BANDS, CONDITIONS, EXAMPLES, INPUT_SIZE, ROOT, TARGET_RMS
 from stimulus_brain._io import atomic_output, read_json
-from web.massvis import read_still_rgb
 
 LABELS = {'original': 'Original', 'high': 'High frequency', 'low': 'Low frequency'}
 COLORS = {'original': '#26384c', 'high': '#972d50', 'low': '#146e73'}
@@ -83,6 +84,46 @@ def paired_prediction_plot(frame, destination):
     save(figure, destination, 'predicted_vs_original')
 
 
+def paired_prediction_edge_density_plot(frame, destination):
+    original = frame['original_prediction'].to_numpy()
+    edge_density = frame['original_edge_density'].to_numpy() * 100
+    scores = frame[[f'{name}_prediction' for name in CONDITIONS]].to_numpy()
+    xlim = (0, max(40, 5 * np.ceil(edge_density.max() / 5)))
+    ylim = (min(-20, scores.min() - 1), max(120, scores.max() + 1))
+    clean_color, increase_color, decrease_color = '#344457', '#187547', '#bb343b'
+    figure, axes = plt.subplots(2, 1, figsize=(10.8, 11.2), layout='constrained',
+                               sharex=True, sharey=True)
+    x = np.repeat(edge_density[:, None], 2, axis=1)
+    for axis, name in zip(axes, BANDS):
+        perturbed = frame[f'{name}_prediction'].to_numpy()
+        y = np.column_stack((original, perturbed))
+        segments = np.stack((x, y), axis=-1)
+        increase = perturbed > original
+        decrease = perturbed < original
+        for mask, color, opacity, zorder in (
+            (increase, increase_color, .05, 2),
+            (decrease, decrease_color, .13, 3),
+        ):
+            axis.add_collection(LineCollection(segments[mask], colors=color, linewidths=.55,
+                                               alpha=opacity, zorder=zorder, rasterized=True))
+        axis.scatter(edge_density, original, color=clean_color, s=5, alpha=.36,
+                     linewidths=0, rasterized=True)
+        axis.set(xlim=xlim, ylim=ylim)
+        axis.set_box_aspect(.5)
+        axis.set_title(LABELS[name], loc='left', pad=8)
+        axis.grid(color='#d9e0e8', linewidth=.6)
+        axis.set_axisbelow(True)
+    figure.legend(handles=[
+        Line2D([], [], color=clean_color, marker='o', linestyle='none', markersize=4,
+               label='Original prediction'),
+        Line2D([], [], color=increase_color, label='Increase'),
+        Line2D([], [], color=decrease_color, label='Decrease'),
+    ], loc='outside upper center', ncols=3, frameon=False)
+    figure.supylabel('Predicted complexity (points)')
+    figure.supxlabel('Original Canny edge density (%)')
+    save(figure, destination, 'paired_prediction_edge_density')
+
+
 def shifts_plot(frame, destination):
     figure, axes = plt.subplots(1, 2, figsize=(10.6, 3.8), layout='constrained')
     cutoffs = np.linspace(0, 100, 11)
@@ -135,39 +176,28 @@ def edges_plot(frame, edges, destination):
     save(figure, destination, 'edge_density_vs_shift')
 
 
-def example_plot(frame, destination):
-    records = sources()
+def example_plot(frame, destination, data):
     available = set(frame['index'])
     ids = [i for i in EXAMPLES if i in available]
-    noise_labels = {}
-    for index in ids:
-        left, top, right, bottom = records[index][-1]
-        long_side = max(right - left, bottom - top)
-        receipt = read_json(DATA / 'receipts' / f'{index}.json')
-        noise_labels[index] = {}
-        for name in BANDS:
-            lower, upper = receipt[name]['band']
-            noise_labels[index][name] = f'{lower * long_side:.1f}–{upper * long_side:.1f} cycles/image'
-
+    if not ids:
+        return
+    headings = {'original': LABELS['original']}
+    for name, (lower, upper) in BANDS.items():
+        headings[name] = f'{LABELS[name]} · {lower * INPUT_SIZE:.1f}–{upper * INPUT_SIZE:.1f} cycles'
     figure, axes = plt.subplots(len(ids), 3, figsize=(10.8, 2.2 * len(ids)),
                                layout='constrained', squeeze=False)
-    figure.suptitle('Noise frequency is measured along the chart’s longest side', fontsize=10)
+    figure.suptitle(f'Model inputs at {INPUT_SIZE} × {INPUT_SIZE} pixels', fontsize=10)
     for i, (index, row) in enumerate(zip(ids, axes)):
         scores = frame.loc[frame['index'] == index].iloc[0]
+        receipt = read_json(data / 'receipts' / f'{index}.json')
         for axis, name in zip(row, CONDITIONS):
-            filename = records[index][1] if name == 'original' else DATA / name / f'{index}.png'
-            picture = read_still_rgb(filename)
-            picture.thumbnail((720, 650), Image.Resampling.LANCZOS)
-            axis.imshow(picture, interpolation='nearest')
+            with Image.open(data / receipt[name]['image']) as picture:
+                axis.imshow(picture, interpolation='nearest')
             axis.set_axis_off()
-            noise_label = noise_labels[index].get(name)
-            heading = LABELS[name] if i == 0 else ''
-            if noise_label and (i == 0 or noise_label != noise_labels[ids[0]][name]):
-                heading = f'{heading} · {noise_label}' if heading else noise_label
             points = scores[f'{name}_prediction']
             caption = (f'{index}.png  ·  Rating {scores.observed_pc:.1f}  ·  Predicted {points:.1f}'
                        if name == 'original' else f'Predicted {points:.1f}  ({scores[f"{name}_shift"]:+.1f})')
-            title = f'{heading}\n{caption}' if heading else caption
+            title = f'{headings[name]}\n{caption}' if i == 0 else caption
             axis.set_title(title, fontsize=9, color=COLORS[name], loc='center')
     save(figure, destination, 'stimulus_examples')
 
@@ -207,13 +237,14 @@ def manipulation_table(edges):
     return '\n'.join(lines)
 
 
-def write_report(frame, summary, pairs, edges, groups, precision, destination, *, partial):
+def write_report(frame, summary, pairs, edges, groups, precision, destination, *, data, mode, partial):
     configure_plot()
     parity_plot(frame, summary, destination)
     paired_prediction_plot(frame, destination)
+    paired_prediction_edge_density_plot(frame, destination)
     shifts_plot(frame, destination)
     edges_plot(frame, edges, destination)
-    example_plot(frame, destination)
+    example_plot(frame, destination, data)
     high = summary.loc['high']
     low = summary.loc['low']
     original = summary.loc['original']
@@ -225,7 +256,13 @@ def write_report(frame, summary, pairs, edges, groups, precision, destination, *
         count = f'**Interim results for {len(frame):,} of 5,800 matched image sets.**'
     precision_pc = precision['ridge_mixed_vs_fp32_shift'].abs().max()
     by_rating = groups.pivot(index='group', columns='condition', values='mean_shift')
-    report = f"""# MASSVIS spatial-frequency ablation
+    geometry = {
+        'fit': 'Fit stretches each chart to fill the square model input.',
+        'pad': 'Pad preserves each chart’s aspect ratio and centers it on white. Noise also covers the padding.',
+    }[mode]
+    pad_audit = (' Clean Pad predictions reproduced the previous decoder on the 5,779 representatives.'
+                 if mode == 'pad' else '')
+    report = f"""# MASSVIS spatial-frequency ablation · {mode.title()}
 
 {count} The clean-image TRIBE Ridge decoder had an MAE of **{original.mae:.2f}** complexity points. MAE reached **{high.mae:.2f}** under high-frequency noise and **{low.mae:.2f}** under low-frequency noise. The mean absolute prediction shifts from the same clean image were **{high.mean_abs_shift:.2f}** and **{low.mean_abs_shift:.2f}** points, respectively. High minus low MAE was **{difference.points:+.2f}** points (95% paired bootstrap CI **{difference.lower_95:+.2f} to {difference.upper_95:+.2f}**).
 
@@ -241,6 +278,10 @@ Each point below pairs the predictions for the original and perturbed versions o
 
 ![Same-image prediction pairs for original versus high- and low-frequency noise](predicted_vs_original.png)
 
+Each dot marks the original prediction at the image’s original Canny edge density. The line extends to the noisy prediction, in green for an increase or red for a decrease.
+
+![Original and noisy predicted scores by original Canny edge density](paired_prediction_edge_density.png)
+
 {contrasts_table(pairs)}
 
 High-frequency noise moved **{high.share_abs_shift_ge_10:.1%}** of images by at least 10 points and **{high.share_abs_shift_ge_20:.1%}** by at least 20. Low-frequency noise moved **{low.share_abs_shift_ge_10:.1%}** and **{low.share_abs_shift_ge_20:.1%}** by those amounts. The 90th percentiles of absolute shifts were {high.p90_abs_shift:.2f} and {low.p90_abs_shift:.2f} points.
@@ -249,37 +290,35 @@ In the lowest human-rating third, the mean signed shifts were {by_rating.loc['Lo
 
 ![Distributions of the paired shifts and their trend by original human rating](paired_shifts.png)
 
-## Edge density and readability
+## Edge density and stimulus examples
 
 {manipulation_table(edges)}
 
 The high-frequency condition changed Canny edge density by **{high_edge.mean_canny_delta_pp:+.2f} percentage points** on average, with a **{high_edge.edge_only_mean_shift:+.2f}**-point shift from the edge-only linear control. The low-frequency condition changed edge density by **{low_edge.mean_canny_delta_pp:+.2f} percentage points**, with a **{low_edge.edge_only_mean_shift:+.2f}**-point shift from that control. Within each condition, the Pearson correlation of the paired change in edge density with the paired TRIBE prediction shift was **{high_edge.pearson_edge_delta_vs_pc_shift:+.3f}** for high frequency and **{low_edge.pearson_edge_delta_vs_pc_shift:+.3f}** for low frequency. The mean luminance changes relative to clean were {high_edge.mean_luma_change:+.3f} and {low_edge.mean_luma_change:+.3f} on a 0–1 scale.
 
-The matched luminance changes, stronger response to fine texture, and association with added edges support sensitivity to fine-scale cues. A single Canny density measure captures only part of the pattern. With broad shading, the TRIBE prediction rose {low.mean_shift:+.2f} points on average and the edge-only prediction rose {low_edge.edge_only_mean_shift:+.2f}. On clean charts the edge-only model had an MAE of {edges.loc['original', 'edge_only_mae']:.2f}, compared with {original.mae:.2f} for the TRIBE decoder.
+On clean charts the edge-only model had an MAE of {edges.loc['original', 'edge_only_mae']:.2f}. Its mean prediction shifts show how the linear control responds to changes in overall edge density.
 
 ![Paired Canny edge-density changes versus paired prediction shifts](edge_density_vs_shift.png)
 
-Visual review found that in 1500.png, the fine texture competes with the panel letters, axis ticks, and traces, while the broad patches darken parts of both heatmaps and several labels. In 2650.png, the fine texture competes with the small headings and percentage labels, while broad patches wash out parts of the header and map annotations. In 5730.png, fine texture interferes with the scatterplot outlines and bar labels, while broad shading reduces contrast in sections of the dot plots and blot labels. These examples were chosen before seeing the decoder results. The two conditions can affect readability to different degrees.
-
-The examples label the noise passbands in cycles per image, measured along the chart’s longest side.
+The examples were chosen before inference. Their noise passbands are labeled in cycles across the full model input.
 
 ![Original, high-frequency and low-frequency charts with noise passbands, original ratings and paired predictions](stimulus_examples.png)
 
 ## Design and interpretation
 
-- Both datasets include all 5,800 source IDs, at the dimensions of the corresponding source image. We composited transparency on white and used the first frame where the source was animated. We generated two achromatic noise fields with radially band-pass filtered Gaussian noise. The nominal bands were 0.095–0.23 and 0.009–0.029 cycles per pixel on the resized chart, with an upper bound for small source images to limit aliasing. The seed was derived from the source SHA-256 and master seed 42. We calibrated gains per source toward 0.155 RMS luminance difference before resizing and compression, and report realized strength after clipping and encoding. Additive clipping can change mean luminance and put power outside the nominal bands. Chart content fills the same region of the white Pad canvas in all three conditions.
-- TRIBE used the pinned model weights, static 64-frame V-JEPA input with 8,192 tokens, the repository’s Pad geometry and matching H.264 settings, and the trained cortical network. All 48 decoded frames of each of the 12 pilot clips matched the single-frame encoding byte for byte. The two perturbed sets used FP16 autocast for V-JEPA operations and FP32 for the brain readout. Six clean chart responses were checked against the repository’s full TRIBE inference path at FP32. The largest absolute difference in Ridge prediction between mixed precision and FP32 across the 18 validation examples was {precision_pc:.3f} points. The precision audit also records differences between newly generated and cached clean cortical responses. [TRIBE v2 model](https://huggingface.co/facebook/tribev2)
-- We trained five Ridge readouts on clean MASSVIS cortical predictions only. Each used training-fold per-vertex standardization, an intercept, alpha = 100 and 20,484 predicted cortical values at stimulus onset. Each readout scored the original and both variants for its held-out IDs. We used the established MASSVIS identity folds and one training representative per exact source duplicate. All 5,800 IDs enter evaluation, including the 21 duplicate records under their representative’s fold. We verified the clean predictions against the earlier readout on the 5,779 representatives. The edge-only comparison used the same clean training rows and a one-feature linear regression of the rating on Canny density.
-- Canny density is the fraction of chart-region pixels detected as edges at the 256-pixel longest-side model scale, excluding white padding, with Gaussian sigma 1 and thresholds 0.10/0.20. We measured noise power from the luminance difference between the decoded original and perturbed chart regions, after mean subtraction and a Hann window. Bootstrap intervals use 2,000 resamples of stimulus identities, keep all variants and duplicate IDs together and condition on the fitted models.
+- {geometry} The clean input is the {INPUT_SIZE} × {INPUT_SIZE} center crop of the first decoded frame of the corresponding archived clip. Both frequency variants are generated on that square, after geometry and video decoding. We use radially band-pass filtered Gaussian noise with fixed bands of 0.095–0.23 and 0.009–0.029 cycles per model-input pixel. The source SHA-256 and master seed 42 yield the same initial field in both resize modes. Gains are calibrated per image and band toward {TARGET_RMS} RMS luminance difference over the square. Clipping can change mean luminance and put power outside the nominal band.
+- TRIBE used the pinned model weights, static 64-frame V-JEPA input with 8,192 tokens, and the trained cortical network. The final PNGs went directly to model normalization, with geometry and clipping already applied. The two perturbed sets used FP16 autocast for V-JEPA operations and FP32 for the brain readout. Six clean responses were checked against the full TRIBE inference path at FP32. The largest absolute difference in Ridge prediction between mixed precision and FP32 across the 18 validation examples was {precision_pc:.3f} points. [TRIBE v2 model](https://huggingface.co/facebook/tribev2)
+- We trained five Ridge readouts on archived clean {mode.title()} cortical predictions. Each used training-fold per-vertex standardization, an intercept, alpha = 100 and 20,484 cortical values at stimulus onset. Each scored the original and both variants for its held-out IDs. We used the established MASSVIS identity folds and one training representative per exact source duplicate. The 21 duplicates were evaluated in their representative’s fold.{pad_audit} The edge-only comparison used the same clean training rows and a one-feature linear regression of the rating on Canny density.
+- Canny density is the fraction of edge pixels over the full square input, measured with Gaussian sigma 1 and thresholds 0.10/0.20. We measured noise power from the luminance difference between the clean and perturbed inputs, after mean subtraction and a Hann window. Bootstrap intervals use 2,000 resamples of stimulus identities, keep all variants and duplicate IDs together and condition on the fitted models.
 - Both bands interfere with visual access to the chart as they change low-level image statistics. The comparison tests how the complete TRIBE-to-Ridge pipeline responds to these interventions. The edge-only control and the within-condition correlations measure how closely the resulting shifts follow edge density. Quantifying how much the decoder relies on low-level features and how people would rate a corrupted chart require different measurements.
 
 ## Files and reproduction
 
 - [Per-image ratings, predictions and shifts](image_predictions.csv)
 - [Decoder metrics](decoder_metrics.csv), [paired contrasts](paired_contrasts.csv), [rating-tertile breakdown](rating_tertiles.csv), [edge diagnostics](edge_diagnostics.csv), and [precision checks](precision_checks.csv)
-- Figures are also available as PDFs. [Predicted vs. rated](predicted_vs_rated.pdf), [predicted vs. original](predicted_vs_original.pdf), [paired shifts](paired_shifts.pdf), [edge diagnostics](edge_density_vs_shift.pdf), [examples](stimulus_examples.pdf)
-- Local data are under `run/tribe/ablation/massvis-frequency/`. The `high/` and `low/` folders contain native-size PNGs named by MASSVIS ID. The `frames/` directory contains the matched decoded RGB frames. The `receipts/` directory records input hashes and diagnostics. The `responses/` directory contains the two TRIBE arrays of shape 3 × 20,484 per ID at 0, 1 and 2 s.
-- From repository root, run `.venv/bin/python VSS-study/scripts/prepare_frequency_ablation.py`, `.venv/bin/python VSS-study/scripts/encode_frequency_ablation.py` and `.venv/bin/python VSS-study/scripts/analyze_frequency_ablation.py`. The encoder uses a local model cache and CUDA.
+- Figures are also available as PDFs. [Predicted vs. rated](predicted_vs_rated.pdf), [predicted vs. original](predicted_vs_original.pdf), [paired predictions by edge density](paired_prediction_edge_density.pdf), [paired shifts](paired_shifts.pdf), [edge diagnostics](edge_density_vs_shift.pdf), [examples](stimulus_examples.pdf)
+- Local data are under `{data.relative_to(ROOT)}/`. The `original/`, `high/` and `low/` folders contain the exact 256 × 256 RGB model-input PNGs named by MASSVIS ID. The `receipts/` directory records input hashes and diagnostics. The `responses/` directory contains the two TRIBE arrays of shape 3 × 20,484 per ID at 0, 1 and 2 s.
+- From the repository root, run `.venv/bin/python VSS-study/scripts/prepare_frequency_ablation.py --mode {mode}`, `.venv/bin/python VSS-study/scripts/encode_frequency_ablation.py --mode {mode}` and `.venv/bin/python VSS-study/scripts/analyze_frequency_ablation.py --mode {mode}`. The encoder uses a local model cache and CUDA.
 """
     if not partial:
         report += '\n[Full stimulus manifest with dimensions and SHA-256 hashes](stimulus_manifest.csv)\n'

@@ -1,4 +1,4 @@
-"""Run the pinned 64-frame TRIBE v2 Pad encoder on both MASSVIS perturbations."""
+"""Run pinned 64-frame TRIBE v2 on the prepared MASSVIS perturbations."""
 import argparse
 import logging
 from pathlib import Path
@@ -9,15 +9,19 @@ import numpy as np
 import torch
 from filelock import FileLock
 from neuralset.dataloader import SegmentData
+from PIL import Image
 from transformers import AutoModel, AutoVideoProcessor
 
-from prepare_frequency_ablation import BANDS, CONDITIONS, DATA, EXAMPLES, ROOT, run_order, sources
+from prepare_frequency_ablation import (
+    BANDS, CONDITIONS, EXAMPLES, INPUT_SIZE, PIPELINE, ROOT, add_mode_argument, data_dir,
+    run_order, sources,
+)
 from stimulus_brain._encoder import MODELS, VIDEO_REPO, TribeEncoder, _pooled_forward
 from stimulus_brain._io import atomic_output, read_json, sha256, write_json
 from stimulus_brain._responses import SAMPLE_TIMES, validate_signal
-from web.massvis import SELECTION_PATH, cached_predictions, massvis_outputs, read_cached_response
 
 HUB = ROOT / 'run/tribe/cache/huggingface/hub'
+RUN_ID = 'static_fp16_post-preprocessing-v1'
 
 
 class StaticTribe:
@@ -57,9 +61,10 @@ class StaticTribe:
                 for t in np.arange(0, segment.duration - 1e-2, tr)]
 
     def pixels(self, frame):
-        # The processor treats each identical frame independently.
-        return self.encoder.processor(videos=[frame] * 2, return_tensors='pt')[
-            'pixel_values_videos'].cuda().repeat(1, 32, 1, 1, 1)
+        # The prepared frame is already the encoder's 256 px center crop.
+        processed = self.encoder.processor(videos=[frame] * 2, return_tensors='pt',
+                                           do_resize=False, do_center_crop=False)
+        return processed['pixel_values_videos'].cuda().repeat(1, 32, 1, 1, 1)
 
     def predict(self, frame, *, mixed=True):
         with torch.inference_mode():
@@ -76,38 +81,46 @@ class StaticTribe:
         return signal
 
 
-def validate(encoder, records):
-    outputs = massvis_outputs(ROOT)
-    selection = read_json(outputs / SELECTION_PATH)
-    archive = {row['index']: (row, p, receipt) for row, p, receipt, _
-               in cached_predictions(outputs, selection['rows'])}
+def read_frame(data, entry):
+    path = data / entry['image']
+    if sha256(path) != entry['image_sha256']:
+        raise ValueError(f'Input image hash mismatch for {path}')
+    with Image.open(path) as image:
+        if image.size != (INPUT_SIZE, INPUT_SIZE) or image.mode != 'RGB':
+            raise ValueError(f'Unexpected input image geometry for {path}')
+        return np.array(image)
+
+
+def validate(encoder, records, data, mode):
     checks = []
     validation_data = {}
     for index in EXAMPLES:
-        with np.load(DATA / 'frames' / f'{index}.npz', allow_pickle=False) as frames:
-            for condition in CONDITIONS:
-                fp32 = encoder.predict(frames[condition], mixed=False)
-                mixed = encoder.predict(frames[condition], mixed=True)
-                validation_data[f'{index}/{condition}/fp32'] = fp32
-                validation_data[f'{index}/{condition}/mixed'] = mixed
-                entry = dict(index=index, condition=condition,
-                             mixed_vs_fp32_rmse=float(np.sqrt(np.mean((fp32-mixed)**2))),
-                             fp32_response_sd=float(fp32.std()))
-                if condition == 'original':
-                    cached = read_cached_response(*archive[index], selection, full=True)
-                    entry['current_fp32_vs_archived_rmse'] = float(np.sqrt(np.mean((cached-fp32)**2)))
-                    if index == EXAMPLES[0]:
-                        np.testing.assert_allclose(encoder.reference, fp32, rtol=1e-4, atol=1e-5)
-                    else:
-                        ref, times = encoder.encoder.predict(records[index][2])
-                        validate_signal(ref, times)
-                        np.testing.assert_allclose(ref, fp32, rtol=1e-4, atol=1e-5)
-                if entry['mixed_vs_fp32_rmse'] > 0.01:
-                    raise ValueError(f'Unexpected mixed precision difference {entry}')
-                checks.append(entry)
-    with atomic_output(DATA / 'precision_validation.npz', 'wb') as handle:
+        receipt = wait_for_receipt(index, data, mode)
+        for condition in CONDITIONS:
+            frame = read_frame(data, receipt[condition])
+            fp32 = encoder.predict(frame, mixed=False)
+            mixed = encoder.predict(frame, mixed=True)
+            validation_data[f'{index}/{condition}/fp32'] = fp32
+            validation_data[f'{index}/{condition}/mixed'] = mixed
+            entry = dict(index=index, condition=condition,
+                         mixed_vs_fp32_rmse=float(np.sqrt(np.mean((fp32-mixed)**2))),
+                         fp32_response_sd=float(fp32.std()))
+            if condition == 'original':
+                cached = records[index].response()
+                entry['current_fp32_vs_archived_rmse'] = float(np.sqrt(np.mean((cached-fp32)**2)))
+                if index == EXAMPLES[0]:
+                    ref = encoder.reference
+                else:
+                    ref, times = encoder.encoder.predict(records[index].video)
+                    validate_signal(ref, times)
+                np.testing.assert_allclose(ref, fp32, rtol=1e-4, atol=1e-5)
+            if entry['mixed_vs_fp32_rmse'] > 0.01:
+                raise ValueError(f'Unexpected mixed precision difference {entry}')
+            checks.append(entry)
+    with atomic_output(data / 'precision_validation.npz', 'wb') as handle:
         np.savez(handle, **validation_data)
-    write_json(DATA / 'inference_provenance.json', dict(
+    write_json(data / 'inference_provenance.json', dict(
+        pipeline=PIPELINE, resize_mode=mode, run_id=RUN_ID, input_size=[INPUT_SIZE, INPUT_SIZE],
         assets=MODELS, gpu=torch.cuda.get_device_name(), pytorch=str(torch.__version__),
         frames=64, tokens=8192, pooled_states=41, response_shape=[3, 20484],
         precision='FP16 autocast of V-JEPA matrix operations, FP32 cortical readout',
@@ -116,51 +129,54 @@ def validate(encoder, records):
     print('Verified static inference against the public TRIBE prediction path and float32', flush=True)
 
 
-def wait_for_frames(index):
+def wait_for_receipt(index, data, mode):
     from time import sleep
 
-    path = DATA / 'frames' / f'{index}.npz'
-    receipt = DATA / 'receipts' / f'{index}.json'
+    path = data / 'receipts' / f'{index}.json'
     for _ in range(1200):
-        if receipt.is_file():
-            digest = read_json(receipt)['frames_sha256']
-            if sha256(path) != digest:
-                raise ValueError(f'Input frames hash mismatch for {index}')
-            return path, digest
+        if path.is_file():
+            receipt = read_json(path)
+            if receipt['pipeline'] != PIPELINE or receipt['resize_mode'] != mode:
+                raise ValueError(f'Unexpected stimulus pipeline in {path}')
+            return receipt
         sleep(0.5)
     raise TimeoutError(f'Preparation has not produced image {index}')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_mode_argument(parser)
     parser.add_argument('--examples', action='store_true')
     args = parser.parse_args()
     torch.set_num_threads(2)
     logging.getLogger('tribev2').setLevel(logging.ERROR)
-    (DATA / 'responses').mkdir(exist_ok=True)
-    records = sources()
+    data = data_dir(args.mode)
+    (data / 'responses').mkdir(parents=True, exist_ok=True)
+    records = sources(args.mode)
     order = EXAMPLES if args.examples else run_order(records)
-    with FileLock(str(DATA / '.encode.lock')):
-        encoder = StaticTribe(records[EXAMPLES[0]][2])
-        validate(encoder, records)
+    with FileLock(data / '.encode.lock'):
+        encoder = StaticTribe(records[EXAMPLES[0]].video)
+        validate(encoder, records, data, args.mode)
         started = perf_counter()
         for count, index in enumerate(order, 1):
-            frames_path, digest = wait_for_frames(index)
-            dest = DATA / 'responses' / f'{index}.npz'
+            receipt = wait_for_receipt(index, data, args.mode)
+            digests = [receipt[condition]['image_sha256'] for condition in BANDS]
+            dest = data / 'responses' / f'{index}.npz'
             if dest.is_file():
                 with np.load(dest, allow_pickle=False) as saved:
-                    if (saved['frames_sha256'].item() == digest
-                            and saved['run_id'].item() == 'static_pad_autocast_fp16_v1'):
+                    if (np.array_equal(saved['input_sha256'], digests)
+                            and saved['run_id'].item() == RUN_ID
+                            and saved['resize_mode'].item() == args.mode):
                         for condition in BANDS:
                             validate_signal(saved[condition], saved['times'])
                         continue
-            with np.load(frames_path, allow_pickle=False) as frames:
-                values = {condition: encoder.predict(frames[condition]) for condition in BANDS}
+            values = {condition: encoder.predict(read_frame(data, receipt[condition]))
+                      for condition in BANDS}
             with atomic_output(dest, 'wb') as handle:
-                np.savez_compressed(handle, **values, frames_sha256=digest, times=SAMPLE_TIMES,
-                                    run_id='static_pad_autocast_fp16_v1')
+                np.savez_compressed(handle, **values, input_sha256=digests, times=SAMPLE_TIMES,
+                                    run_id=RUN_ID, resize_mode=args.mode)
             if count == 1 or count % 100 == 0 or count == len(order):
-                print(f'Inferred both variants for {count:,}/{len(order):,} images '
+                print(f'Inferred {count:,}/{len(order):,} image sets ({args.mode}) '
                       f'in {perf_counter()-started:.1f} s', flush=True)
 
 

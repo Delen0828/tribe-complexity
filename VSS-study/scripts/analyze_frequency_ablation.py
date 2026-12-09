@@ -2,7 +2,6 @@
 import argparse
 import os
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -12,18 +11,19 @@ from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
-from prepare_frequency_ablation import BANDS, CONDITIONS, DATA, OUTPUT, SEED
+from prepare_frequency_ablation import (
+    BANDS, CONDITIONS, INPUT_SIZE, PIPELINE, SEED, add_mode_argument, data_dir, output_dir, sources,
+)
 
-os.environ.setdefault('MPLCONFIGDIR', str(DATA / '.matplotlib'))
+os.environ.setdefault('MPLCONFIGDIR', str(data_dir('pad').parent / '.matplotlib'))
 
-from run_experiment import ALPHA, ANNOTATIONS, DRAWS, FOLDS, PUBLISHED_PC, ROOT
+from run_experiment import ALPHA, ANNOTATIONS, DRAWS, FOLDS, PUBLISHED_PC
 from run_experiment import OUTPUT as PREVIOUS_OUTPUT
 from stimulus_brain._io import atomic_output, read_json, sha256
 from stimulus_brain._responses import validate_signal
-from web.massvis import SELECTION_PATH, cached_predictions, massvis_outputs, read_cached_response
 
 
-def write_csv(name, frame, directory=OUTPUT):
+def write_csv(name, frame, directory):
     with atomic_output(directory / name) as handle:
         frame.to_csv(handle, index=False, float_format='%.9g')
 
@@ -48,15 +48,11 @@ def load_cohort():
     return frame.reset_index()
 
 
-def fit_ridge(frame):
-    source = massvis_outputs(ROOT)
-    selection = read_json(source / SELECTION_PATH)
-    originals = {row['index']: (row, signal, receipt) for row, signal, receipt, _
-                 in cached_predictions(source, selection['rows'])}
-    paths = (originals[i] for i in frame['index'])
-    load = partial(read_cached_response, selection=selection)
+def fit_ridge(frame, data, mode):
+    originals = sources(mode)
+    records = (originals[i] for i in frame['index'])
     with ThreadPoolExecutor(max_workers=6) as pool:
-        vertices = np.stack(list(pool.map(lambda args: load(*args), paths)))
+        vertices = np.stack(list(pool.map(lambda record: record.response()[0].copy(), records)))
     prediction = np.full(len(frame), np.nan)
     weights = []
     intercepts = []
@@ -78,26 +74,29 @@ def fit_ridge(frame):
         intercepts.append(intercept)
         print(f'Clean Ridge fold {fold} trained on {train.sum():,} originals', flush=True)
     assert np.isfinite(prediction).all()
-    prior = pd.read_csv(PREVIOUS_OUTPUT / 'unscored_predictions.csv').set_index('image_id')
-    np.testing.assert_allclose(prediction[representatives],
-                               prior.loc[frame.loc[representatives, 'image_id'], 'tribe_prediction'],
-                               atol=5e-6, rtol=1e-6)
-    with atomic_output(DATA / 'ridge.npz', 'wb') as handle:
+    if mode == 'pad':
+        prior = pd.read_csv(PREVIOUS_OUTPUT / 'unscored_predictions.csv').set_index('image_id')
+        np.testing.assert_allclose(prediction[representatives],
+                                   prior.loc[frame.loc[representatives, 'image_id'], 'tribe_prediction'],
+                                   atol=5e-6, rtol=1e-6)
+        print('Clean Pad out-of-fold predictions reproduce the prior MASSVIS Ridge run', flush=True)
+    with atomic_output(data / 'ridge.npz', 'wb') as handle:
         np.savez(handle, coefficients=np.stack(weights), intercepts=intercepts,
                  original_predictions=prediction, image_ids=frame['image_id'].to_numpy(dtype=str),
-                 folds=frame['fold'].to_numpy())
-    print('Clean out-of-fold predictions reproduce the prior MASSVIS Ridge run', flush=True)
+                 folds=frame['fold'].to_numpy(), resize_mode=mode)
 
 
-def image_results(full, *, partial_run=False):
-    available = {int(p.stem) for p in (DATA / 'responses').glob('*.npz')}
+def image_results(full, data, mode, *, partial_run=False):
+    available = {int(p.stem) for p in (data / 'responses').glob('*.npz')}
     if available - set(full['index']):
         raise ValueError('Unknown image in TRIBE response directory')
     if not partial_run and len(available) != len(full):
         raise ValueError(f'Full report requires all {len(full):,} pairs. Found {len(available):,}.')
     selected = full['index'].isin(available)
     frame = full.loc[selected].copy()
-    with np.load(DATA / 'ridge.npz', allow_pickle=False) as ridge:
+    with np.load(data / 'ridge.npz', allow_pickle=False) as ridge:
+        if ridge['resize_mode'].item() != mode:
+            raise ValueError('Ridge model was fitted in a different resize mode')
         np.testing.assert_array_equal(ridge['image_ids'], full['image_id'])
         np.testing.assert_array_equal(ridge['folds'], full['fold'])
         weights = ridge['coefficients']
@@ -105,10 +104,14 @@ def image_results(full, *, partial_run=False):
         frame['original_prediction'] = ridge['original_predictions'][selected]
     records = []
     for index, fold in zip(frame['index'], frame['fold']):
-        receipt = read_json(DATA / 'receipts' / f'{index}.json')
+        receipt = read_json(data / 'receipts' / f'{index}.json')
+        digests = [receipt[condition]['image_sha256'] for condition in BANDS]
         record = {}
-        with np.load(DATA / 'responses' / f'{index}.npz', allow_pickle=False) as responses:
-            assert responses['frames_sha256'].item() == receipt['frames_sha256']
+        with np.load(data / 'responses' / f'{index}.npz', allow_pickle=False) as responses:
+            if (receipt['pipeline'] != PIPELINE or receipt['resize_mode'] != mode
+                    or responses['resize_mode'].item() != mode
+                    or not np.array_equal(responses['input_sha256'], digests)):
+                raise ValueError(f'Response and stimulus provenance differ for image {index}')
             for condition in CONDITIONS:
                 record[f'{condition}_edge_density'] = receipt[condition]['edge_density']
             for condition in BANDS:
@@ -182,9 +185,9 @@ def paired_stats(frame):
     return pd.DataFrame(rows)
 
 
-def edge_stats(frame, full):
+def edge_stats(frame, full, data):
     # Fit the transparent edge-only control on the clean model inputs in each fold.
-    original_edges = np.array([read_json(DATA / 'receipts' / f'{idx}.json')['original']['edge_density']
+    original_edges = np.array([read_json(data / 'receipts' / f'{idx}.json')['original']['edge_density']
                                for idx in full['index']])
     for fold in range(1, FOLDS + 1):
         train = (full['fold'] != fold) & (full['image_id'] == full['representative'])
@@ -231,69 +234,79 @@ def rating_groups(frame, full):
     return pd.DataFrame(rows)
 
 
-def verify_stimuli(frame):
-    """Check that the native-size PNGs still match the complete prepared dataset."""
+def verify_stimuli(frame, data, mode):
+    """Verify and inventory the PNGs used as model inputs."""
     expected = {f'{i}.png' for i in frame['index']}
-    for condition in BANDS:
-        if {p.name for p in (DATA / condition).glob('*.png')} != expected:
+    for condition in CONDITIONS:
+        if {p.name for p in (data / condition).glob('*.png')} != expected:
             raise ValueError(f'Unexpected {condition} dataset membership')
 
     def inspect(index):
-        receipt = read_json(DATA / 'receipts' / f'{index}.json')
-        record = dict(image_id=f'{index}.png', input_sha256=receipt['source_sha256'],
-                      width=receipt['source_size'][0], height=receipt['source_size'][1])
-        for condition in BANDS:
+        receipt = read_json(data / 'receipts' / f'{index}.json')
+        left, top, right, bottom = receipt['chart_box']
+        record = dict(image_id=f'{index}.png', resize_mode=mode,
+                      source_sha256=receipt['source_sha256'],
+                      source_width=receipt['source_size'][0], source_height=receipt['source_size'][1],
+                      width=INPUT_SIZE, height=INPUT_SIZE, chart_left=left, chart_top=top,
+                      chart_right=right, chart_bottom=bottom,
+                      original_video_sha256=receipt['original_video_sha256'])
+        for condition in CONDITIONS:
             variant = receipt[condition]
-            path = DATA / variant['image']
+            path = data / variant['image']
             with Image.open(path) as image:
-                if image.size != tuple(receipt['source_size']) or image.mode != 'RGB':
+                if image.size != (INPUT_SIZE, INPUT_SIZE) or image.mode != 'RGB':
                     raise ValueError(f'Invalid stimulus geometry for {path}')
             if sha256(path) != variant['image_sha256']:
-                raise ValueError(f'Native image hash mismatch for {path}')
+                raise ValueError(f'Model input hash mismatch for {path}')
             record[f'{condition}_path'] = variant['image']
             record[f'{condition}_sha256'] = variant['image_sha256']
-        record['frames_sha256'] = receipt['frames_sha256']
         return record
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         return pd.DataFrame(pool.map(inspect, frame['index']))
 
 
-def precision_stats(full, data):
+def precision_stats(full, validation, data, mode):
     results = []
-    with np.load(DATA / 'ridge.npz', allow_pickle=False) as ridge:
+    with np.load(data / 'ridge.npz', allow_pickle=False) as ridge:
         weights = ridge['coefficients']
-    for row in read_json(DATA / 'inference_provenance.json')['reference_checks']:
+    provenance = read_json(data / 'inference_provenance.json')
+    if provenance['pipeline'] != PIPELINE or provenance['resize_mode'] != mode:
+        raise ValueError('Precision checks came from a different pipeline or resize mode')
+    for row in provenance['reference_checks']:
         index, condition = row['index'], row['condition']
         fold = full.loc[full['index'] == index, 'fold'].item()
         key = f'{index}/{condition}'
-        difference = data[f'{key}/mixed'][0] - data[f'{key}/fp32'][0]
+        difference = validation[f'{key}/mixed'][0] - validation[f'{key}/fp32'][0]
         results.append(row | dict(ridge_mixed_vs_fp32_shift=float(difference @ weights[fold - 1])))
     return pd.DataFrame(results)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_mode_argument(parser)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--fit-only', action='store_true')
     modes.add_argument('--partial', action='store_true')
     args = parser.parse_args()
+    data = data_dir(args.mode)
+    data.mkdir(parents=True, exist_ok=True)
     full = load_cohort()
-    if args.fit_only or not (DATA / 'ridge.npz').is_file():
-        fit_ridge(full)
+    if args.fit_only or not (data / 'ridge.npz').is_file():
+        fit_ridge(full, data, args.mode)
     if args.fit_only:
         return
-    destination = DATA / 'interim' if args.partial else OUTPUT
+    destination = data / 'interim' if args.partial else output_dir(args.mode)
     destination.mkdir(parents=True, exist_ok=True)
-    frame = image_results(full, partial_run=args.partial)
+    frame = image_results(full, data, args.mode, partial_run=args.partial)
     summary = condition_stats(frame)
     pairs = paired_stats(frame)
-    edges = edge_stats(frame, full)
+    edges = edge_stats(frame, full, data)
     groups = rating_groups(frame, full)
-    with np.load(DATA / 'precision_validation.npz', allow_pickle=False) as validation:
-        precision = precision_stats(full, validation)
+    with np.load(data / 'precision_validation.npz', allow_pickle=False) as validation:
+        precision = precision_stats(full, validation, data, args.mode)
     if not args.partial:
-        write_csv('stimulus_manifest.csv', verify_stimuli(frame), destination)
+        write_csv('stimulus_manifest.csv', verify_stimuli(frame, data, args.mode), destination)
     write_csv('image_predictions.csv', frame, destination)
     write_csv('decoder_metrics.csv', summary.reset_index(), destination)
     write_csv('paired_contrasts.csv', pairs, destination)
@@ -302,7 +315,8 @@ def main():
     write_csv('precision_checks.csv', precision, destination)
 
     from report_frequency_ablation import write_report
-    write_report(frame, summary, pairs, edges, groups, precision, destination, partial=args.partial)
+    write_report(frame, summary, pairs, edges, groups, precision, destination,
+                 data=data, mode=args.mode, partial=args.partial)
     print(f'Report written for {len(frame):,} matched originals and variants at {destination}', flush=True)
 
 

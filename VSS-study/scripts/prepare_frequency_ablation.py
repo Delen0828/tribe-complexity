@@ -1,49 +1,92 @@
-"""Build native-resolution MASSVIS frequency variants and their matched TRIBE inputs."""
+"""Build MASSVIS frequency variants on the final Fit or Pad model input."""
 import argparse
-import hashlib
 import os
 import sys
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
+from filelock import FileLock
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from extract_vjepa2 import first_frame
-from stimulus_brain._encoder import write_static_clip
+from extract_vjepa2 import first_frame, fit_archive
+from stimulus_brain._encoder import RESIZE_MODES
 from stimulus_brain._io import atomic_output, read_json, sha256, write_json
+from stimulus_brain._responses import read_response
 from web.edge_density import canny_density
-from web.massvis import SELECTION_PATH, cached_predictions, massvis_outputs, read_still_rgb
+from web.massvis import SELECTION_PATH, cached_predictions, massvis_outputs, read_cached_response
 
-DATA = ROOT / 'run/tribe/ablation/massvis-frequency'
-OUTPUT = ROOT / 'VSS-study/outputs/frequency-ablation'
 BANDS = {'high': (0.095, 0.23), 'low': (0.009, 0.029)}
 TARGET_RMS = 0.155
 SEED = 42
 EXAMPLES = (0, 1500, 2650, 4860, 5280, 5730)
 CONDITIONS = ('original', *BANDS)
+INPUT_SIZE = 256
+PIPELINE = 'post-preprocessing-v1'
 
 
-def sources():
+def add_mode_argument(parser):
+    parser.add_argument('--mode', choices=RESIZE_MODES, default='pad')
+
+
+def data_dir(mode):
+    return ROOT / 'run/tribe/ablation/massvis-frequency-post-preprocessing' / mode
+
+
+def output_dir(mode):
+    return ROOT / 'VSS-study/outputs/frequency-ablation-post-preprocessing' / mode
+
+
+@dataclass(frozen=True)
+class CleanStimulus:
+    source_sha256: str
+    source_size: list[int]
+    video: Path
+    video_sha256: str
+    crop: list[int]
+    chart_box: list[int]
+    response: Callable[[], np.ndarray]
+
+
+def fit_response(archive, record):
+    return read_response(archive, record)[0]
+
+
+def sources(mode):
     outputs = massvis_outputs(ROOT)
-    population = read_json(outputs / SELECTION_PATH)['rows']
+    selection = read_json(outputs / SELECTION_PATH)
+    population = selection['rows']
     if len(population) != 5800:
         raise ValueError('Expected the complete MASSVIS selection of 5,800 images')
+
     records = {}
-    for row, response, receipt, path in cached_predictions(outputs, population):
-        prepared = read_json(receipt)['prepared']
-        video_path = Path(prepared['video'])
-        video_parts = video_path.parts[video_path.parts.index('inputs'):]
-        index = row['index']
-        records[index] = (row['sha256'], path, response.parent.joinpath(*video_parts),
-                          prepared['video_sha256'], prepared['stimulus_box'])
+    if mode == 'fit':
+        clips, manifest, run = fit_archive()
+        for row in population:
+            index, key = row['index'], str(row['index'])
+            clip = clips[key]
+            prepared = clip.preparation
+            records[index] = CleanStimulus(
+                run['source_hashes'][key], prepared['original_size_pixels'],
+                clip.path, prepared['prepared_video_sha256'], prepared['encoder_crop_box'],
+                prepared['image_box'], partial(fit_response, manifest.parent, run['responses'][key]))
+    else:
+        for row, response, receipt, _ in cached_predictions(outputs, population):
+            prepared = read_json(receipt)['prepared']
+            video_path = Path(prepared['video'])
+            video_parts = video_path.parts[video_path.parts.index('inputs'):]
+            records[row['index']] = CleanStimulus(
+                row['sha256'], prepared['original_size'], response.parent.joinpath(*video_parts),
+                prepared['video_sha256'], prepared['encoder_crop_box'], prepared['stimulus_box'],
+                partial(read_cached_response, row, response, receipt, selection, full=True))
     if set(records) != {row['index'] for row in population}:
-        raise ValueError('Missing archived source or TRIBE response')
+        raise ValueError(f'Missing archived {mode} input or TRIBE response')
     return records
 
 
@@ -52,138 +95,109 @@ def run_order(records):
                          if i not in EXAMPLES)]
 
 
-def frequency_grid(size):
-    w, h = size
-    return np.hypot(np.fft.fftfreq(h)[:, None], np.fft.fftfreq(w)[None, :])
+FREQUENCIES = np.fft.fftfreq(INPUT_SIZE)
+RADIUS = np.hypot(FREQUENCIES[:, None], FREQUENCIES[None, :])
+TAPER = np.hanning(INPUT_SIZE)[:, None] * np.hanning(INPUT_SIZE)[None, :]
+LUMA_WEIGHTS = np.array([0.299, 0.587, 0.114], dtype=np.float32)
 
 
-def noise_field(size, native_size, digest, band):
-    # Crop a draw from a full square so narrow charts retain both noise bands.
-    w, h = size
-    rng = np.random.default_rng([SEED, int(digest[:16], 16)])
-    white = rng.standard_normal((256, 256))
-    radius = frequency_grid((256, 256))
+def add_noise(original, spectrum, band):
     lo, hi = band
-    hi = min(hi, 0.44 * min(n / m for n, m in zip(native_size, size)))
-    lo = min(lo, hi * 0.65)
-    spectrum = np.fft.fft2(white) * ((radius >= lo) & (radius <= hi))
-    field = np.fft.ifft2(spectrum).real[:h, :w]
-    field = (field - field.mean()) / field.std()
-    return Image.fromarray(field.astype(np.float32)), (lo, hi)
-
-
-def scaled_overlay(source, field, size):
-    source_small = np.asarray(source.resize(size, Image.Resampling.LANCZOS), dtype=np.float32)
-    noise_small = np.asarray(field, dtype=np.float32)[..., None]
-    luminance = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    field = np.fft.ifft2(spectrum * ((RADIUS >= lo) & (RADIUS <= hi))).real
+    field = (field / field.std()).astype(np.float32)[..., None]
+    source = original.astype(np.float32)
     lower, upper = 0.0, 180.0
     for _ in range(13):
         gain = (lower + upper) / 2
-        residual = np.clip(source_small + gain * noise_small, 0, 255) - source_small
-        gray_residual = np.einsum('hwc,c->hw', residual, luminance)
+        residual = np.clip(source + gain * field, 0, 255) - source
+        gray_residual = np.einsum('hwc,c->hw', residual, LUMA_WEIGHTS)
         if np.sqrt(np.mean(gray_residual ** 2)) < TARGET_RMS * 255:
             lower = gain
         else:
             upper = gain
-    return (lower + upper) / 2
+    gain = (lower + upper) / 2
+    return np.rint(np.clip(source + gain * field, 0, 255)).astype(np.uint8), gain
 
 
-def add_noise(source, size, digest, band):
-    field, cutoffs = noise_field(size, source.size, digest, band)
-    gain = scaled_overlay(source, field, size)
-    noise = np.asarray(field.resize(source.size, Image.Resampling.BICUBIC))
-    original = np.asarray(source)
-    pixels = np.empty_like(original)
-    for start in range(0, source.height, 256):
-        stop = start + 256
-        stripe = noise[start:stop, :, None] * gain + original[start:stop]
-        pixels[start:stop] = np.rint(np.clip(stripe, 0, 255)).astype(np.uint8)
-    return Image.fromarray(pixels), gain, cutoffs
+def gray(frame):
+    return np.asarray(Image.fromarray(frame).convert('L'), dtype=np.float64)
 
 
-def gray(crop):
-    return np.asarray(Image.fromarray(crop).convert('L'), dtype=np.float64) / 255
-
-
-def diagnostics(original, variant, cutoffs):
-    residual = gray(variant) - gray(original)
-    height, width = residual.shape
-    taper = np.hanning(height)[:, None] * np.hanning(width)[None, :]
-    power = abs(np.fft.fft2((residual - residual.mean()) * taper)) ** 2
-    radius = frequency_grid((width, height))
-    lo, hi = cutoffs
-    # Integrate slightly beyond each nominal band for crop/window broadening.
-    in_band = (radius >= lo * 0.75) & (radius <= hi * 1.25)
+def diagnostics(original_gray, variant_gray, band):
+    residual = (variant_gray - original_gray) / 255
+    power = abs(np.fft.fft2((residual - residual.mean()) * TAPER)) ** 2
+    lo, hi = band
+    in_band = (RADIUS >= lo * 0.75) & (RADIUS <= hi * 1.25)
     return dict(
         delta_luma_rms=float(np.sqrt(np.mean(residual ** 2))),
         delta_mean_luma=float(residual.mean()),
         delta_band_power_share=float(power[in_band].sum() / power.sum()),
-        delta_power_above_0_06=float(power[radius >= 0.06].sum() / power.sum()),
+        delta_power_above_0_06=float(power[RADIUS >= 0.06].sum() / power.sum()),
     )
 
 
-def save_png(path, image):
+def save_png(path, pixels):
     with atomic_output(path, 'wb') as handle:
-        image.save(handle, format='PNG', compress_level=1)
+        Image.fromarray(pixels).save(handle, format='PNG', compress_level=1)
+    return sha256(path)
 
 
-def prepare(index, records):
-    receipt_path = DATA / 'receipts' / f'{index}.json'
-    frame_path = DATA / 'frames' / f'{index}.npz'
-    if receipt_path.is_file() and frame_path.is_file():
+def prepare(index, records, data, mode):
+    receipt_path = data / 'receipts' / f'{index}.json'
+    source = records[index]
+    if receipt_path.is_file():
         receipt = read_json(receipt_path)
-        if (sha256(frame_path) == receipt['frames_sha256']
-                and all((DATA / receipt[name]['image']).is_file() for name in BANDS)):
+        if (receipt.get('pipeline') == PIPELINE and receipt.get('resize_mode') == mode
+                and receipt.get('original_video_sha256') == source.video_sha256
+                and all((data / receipt[name]['image']).is_file()
+                        and sha256(data / receipt[name]['image']) == receipt[name]['image_sha256']
+                        for name in CONDITIONS)):
             return
 
-    digest, path, video, video_sha, box = records[index]
-    if sha256(path) != digest:
-        raise ValueError(f'Source mismatch for image {index}')
-    original = read_still_rgb(path)
-    l, t, r, b = box
-    size = (r - l, b - t)
-    frames = {'original': first_frame((index, video, video_sha))}
-    crop = np.s_[t:b, l:r]
-    original_gray = gray(frames['original'][crop])
-    receipt = dict(index=index, source_size=list(original.size), source_sha256=digest,
-                   original_video_sha256=video_sha,
-                   original=dict(edge_density=canny_density(original_gray * 255)))
-    for name, band in BANDS.items():
-        noisy, gain, cutoffs = add_noise(original, size, digest, band)
-        image_path = DATA / name / f'{index}.png'
-        save_png(image_path, noisy)
-        canvas = Image.new('RGB', (292, 292), 'white')
-        canvas.paste(noisy.resize(size, Image.Resampling.LANCZOS), (l, t))
-        with TemporaryDirectory() as folder:
-            clip = Path(folder) / 'frame.mp4'
-            write_static_clip(canvas, clip, duration=1 / 16)
-            frames[name] = first_frame((index, clip, sha256(clip)))
-        realized_crop = frames[name][crop]
-        receipt[name] = dict(
-            image=str(image_path.relative_to(DATA)), image_sha256=sha256(image_path),
-            additive_gain_8bit=float(gain), band=list(cutoffs),
-            edge_density=canny_density(gray(realized_crop) * 255),
-            **diagnostics(frames['original'][crop], realized_crop, cutoffs),
-        )
-    with atomic_output(frame_path, 'wb') as handle:
-        np.savez(handle, **frames)
-    receipt['frames_sha256'] = sha256(frame_path)
+    l, t, r, b = source.crop
+    original = first_frame((index, source.video, source.video_sha256))[t:b, l:r]
+    if original.shape != (INPUT_SIZE, INPUT_SIZE, 3):
+        raise ValueError(f'Unexpected model input dimensions for {index} in {mode} mode')
+    original_gray = gray(original)
+    chart_box = [value - offset for value, offset in zip(source.chart_box, (l, t, l, t))]
+    receipt = dict(index=index, pipeline=PIPELINE, resize_mode=mode, source_size=source.source_size,
+                   chart_box=chart_box, source_sha256=source.source_sha256,
+                   original_video_sha256=source.video_sha256)
+    rng = np.random.default_rng([SEED, int(source.source_sha256[:16], 16)])
+    spectrum = np.fft.fft2(rng.standard_normal((INPUT_SIZE, INPUT_SIZE)))
+    for name in CONDITIONS:
+        image_path = Path(name) / f'{index}.png'
+        pixels, values, stats = original, original_gray, {}
+        if name in BANDS:
+            band = BANDS[name]
+            pixels, gain = add_noise(original, spectrum, band)
+            values = gray(pixels)
+            stats = dict(additive_gain_8bit=gain, band=list(band),
+                         **diagnostics(original_gray, values, band))
+        receipt[name] = dict(image=str(image_path), image_sha256=save_png(data / image_path, pixels),
+                             edge_density=canny_density(values), **stats)
     write_json(receipt_path, receipt)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--workers', type=int, default=10)
+    add_mode_argument(parser)
+    parser.add_argument('--workers', type=int, default=min(10, os.cpu_count() or 1))
     parser.add_argument('--examples', action='store_true')
     args = parser.parse_args()
-    for folder in ('high', 'low', 'frames', 'receipts'):
-        (DATA / folder).mkdir(parents=True, exist_ok=True)
-    records = sources()
+    if args.workers < 1:
+        parser.error('--workers must be positive')
+    data = data_dir(args.mode)
+    for folder in (*CONDITIONS, 'receipts'):
+        (data / folder).mkdir(parents=True, exist_ok=True)
+    records = sources(args.mode)
     order = EXAMPLES if args.examples else run_order(records)
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        for count, _ in enumerate(pool.map(partial(prepare, records=records), order), 1):
-            if count == 1 or count % 200 == 0 or count == len(order):
-                print(f'Prepared both variants for {count:,}/{len(order):,} images', flush=True)
+    with FileLock(data / '.prepare.lock'):
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            for count, _ in enumerate(pool.map(partial(prepare, records=records, data=data, mode=args.mode),
+                                               order), 1):
+                if count == 1 or count % 200 == 0 or count == len(order):
+                    print(f'Prepared {count:,}/{len(order):,} image sets ({args.mode})', flush=True)
 
 
 if __name__ == '__main__':

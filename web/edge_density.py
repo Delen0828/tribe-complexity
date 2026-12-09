@@ -17,14 +17,18 @@ from web.massvis import (EDGE_DENSITY_PATH, SELECTION_PATH, cached_image_sources
 LONG_SIDE = 375
 
 
+def canny_density(gray):
+    """Return the fraction of edge pixels in a prepared grayscale image."""
+    intensity = np.asarray(gray, dtype=np.float64) / 255
+    edges = canny(intensity, sigma=1, low_threshold=0.10, high_threshold=0.20)
+    return float(edges.mean())
+
+
 def edge_density(source):
     gray = read_still_rgb(source).convert('L')
     scale = LONG_SIDE / max(gray.size)
     size = tuple(max(1, round(side * scale)) for side in gray.size)
-    gray = gray.resize(size, Image.Resampling.LANCZOS)
-    intensity = np.asarray(gray, dtype=np.float64) / 255
-    edges = canny(intensity, sigma=1, low_threshold=0.10, high_threshold=0.20)
-    return float(edges.mean())
+    return canny_density(gray.resize(size, Image.Resampling.LANCZOS))
 
 
 def score_row(row, *, root, cached_inputs):

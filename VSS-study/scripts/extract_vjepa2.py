@@ -1,4 +1,5 @@
-"""Extract frozen V-JEPA 2 image embeddings from the archived MASSVIS Pad clips."""
+"""Extract frozen V-JEPA 2 image embeddings from the archived MASSVIS clips."""
+import argparse
 import hashlib
 import json
 import subprocess
@@ -16,14 +17,16 @@ import transformers
 from moviepy.config import FFMPEG_BINARY
 from transformers import AutoModel, AutoVideoProcessor
 
-from stimulus_brain._encoder import MODELS, VIDEO_REPO
+from stimulus_brain._encoder import MODELS, RESIZE_MODES, VIDEO_REPO
 from stimulus_brain._io import atomic_output, read_json, sha256
-from web.massvis import SELECTION_PATH, cached_predictions, massvis_outputs
+from stimulus_brain._responses import load_prepared_stimuli, load_response_run
+from web.massvis import SELECTION_PATH, cached_predictions, fit_manifest, massvis_outputs
 
 BATCH_SIZE = 32
 CANVAS = 292
 DIMENSIONS = 1408
 FRAMES = 2
+FIT_OUTPUT = ROOT / 'run/tribe/cache/vss-study/fit'
 
 
 def pad_clips():
@@ -47,10 +50,32 @@ def pad_clips():
         yield index, signal.parent.joinpath('inputs', *suffix), prepared['video_sha256']
 
 
+def fit_clips():
+    manifest = ROOT / 'run/tribe/prepared/massvis_fit/prepared.json'
+    stimuli, source_hashes, mode, manifest_hash = load_prepared_stimuli(manifest)
+    responses = fit_manifest(ROOT)
+    if responses is None:
+        raise FileNotFoundError('The MASSVIS Fit response manifest is unavailable.')
+    run = load_response_run(responses)
+    if (mode != 'fit' or run['encoding'].get('prepared_manifest_sha256') != manifest_hash
+            or run['source_hashes'] != source_hashes):
+        raise ValueError('The Fit TRIBE responses and V-JEPA 2 input clips must share a manifest.')
+    clips = {item.id: item for item in stimuli}
+    selection = read_json(massvis_outputs(ROOT) / SELECTION_PATH)
+    seen = set()
+    for row in sorted(selection['rows'], key=lambda row: row['index']):
+        index, source_hash = row['index'], row['sha256']
+        if source_hash in seen:
+            continue
+        seen.add(source_hash)
+        clip = clips[str(index)]
+        yield index, clip.path, clip.preparation['prepared_video_sha256']
+
+
 def first_frame(record):
     index, path, digest = record
     if sha256(path) != digest:
-        raise ValueError(f'Pad clip hash mismatch for image {index}')
+        raise ValueError(f'Clip hash mismatch for image {index}')
     pixels = subprocess.check_output([
         FFMPEG_BINARY, '-nostdin', '-v', 'error', '-threads', '1', '-i', str(path),
         '-frames:v', '1', '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
@@ -60,7 +85,11 @@ def first_frame(record):
 
 
 def main():
-    OUTPUT.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=RESIZE_MODES, default='pad')
+    mode = parser.parse_args().mode
+    output = FIT_OUTPUT if mode == 'fit' else OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
     spec = MODELS[VIDEO_REPO]
     assets = (ROOT / 'run/tribe/cache/huggingface/hub'
               / ('models--' + VIDEO_REPO.replace('/', '--')) / 'snapshots' / spec['revision'])
@@ -73,7 +102,7 @@ def main():
                                       local_files_only=True).to('cuda').eval()
     processor = AutoVideoProcessor.from_pretrained(assets, local_files_only=True, do_rescale=True)
     assert model.config.tubelet_size == FRAMES and model.config.hidden_size == DIMENSIONS
-    records = list(pad_clips())
+    records = list(fit_clips() if mode == 'fit' else pad_clips())
     features = np.empty((len(records), DIMENSIONS), dtype=np.float32)
     with ThreadPoolExecutor(max_workers=12) as pool, torch.inference_mode():
         processed = pool.map(first_frame, records)
@@ -86,23 +115,24 @@ def main():
             assert tokens.shape == (end - start, 256, DIMENSIONS)
             features[start:end] = tokens.float().mean(dim=1).cpu().numpy()
             if start == 0 or end % 512 == 0 or end == len(features):
-                print(f'Embedded {end:,}/{len(features):,} Pad clips', flush=True)
+                print(f'Embedded {end:,}/{len(features):,} {mode.title()} clips', flush=True)
 
     assert np.isfinite(features).all()
-    with atomic_output(OUTPUT / 'vjepa2_embeddings.npz', 'wb') as handle:
+    with atomic_output(output / 'vjepa2_embeddings.npz', 'wb') as handle:
         np.savez(handle, index=np.array([r[0] for r in records]), embeddings=features)
     ordered_digests = ''.join(f'{index}:{digest}\n' for index, _, digest in records)
     info = dict(model=VIDEO_REPO, revision=spec['revision'], files=spec['files'],
                 images=len(records), dimensions=DIMENSIONS, frames=FRAMES,
-                input='First frame of each archived Pad clip, repeated to one tubelet',
+                resize_mode=mode,
+                input=f'First frame of each archived {mode.title()} clip, repeated to one tubelet',
                 pooling='Mean of the final normalized encoder layer over 256 patch tokens',
                 dtype='bfloat16 encoder, float32 pooling', torch=str(torch.__version__),
                 transformers=transformers.__version__, cuda=torch.version.cuda,
                 ffmpeg=subprocess.check_output([FFMPEG_BINARY, '-version'], text=True).splitlines()[0],
                 gpu=torch.cuda.get_device_name(),
-                pad_clip_manifest_sha256=hashlib.sha256(ordered_digests.encode()).hexdigest(),
-                embedding_sha256=sha256(OUTPUT / 'vjepa2_embeddings.npz'))
-    with atomic_output(OUTPUT / 'vjepa2_provenance.json') as handle:
+                embedding_sha256=sha256(output / 'vjepa2_embeddings.npz'))
+    info[f'{mode}_clip_manifest_sha256'] = hashlib.sha256(ordered_digests.encode()).hexdigest()
+    with atomic_output(output / 'vjepa2_provenance.json') as handle:
         json.dump(info, handle, indent=2)
         handle.write('\n')
 

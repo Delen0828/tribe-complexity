@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / 'VSS-study/outputs/source-comparison'
+OUTPUT = ROOT / 'VSS-study/outputs/source-comparison/IVC'
 sys.path.insert(0, str(ROOT))
 
 import numpy as np
@@ -27,6 +27,7 @@ CANVAS = 292
 DIMENSIONS = 1408
 FRAMES = 2
 FIT_OUTPUT = ROOT / 'run/tribe/cache/vss-study/fit'
+FIT_PREPARED = ROOT / 'run/tribe/prepared/massvis_fit/prepared.json'
 
 
 def pad_clips():
@@ -51,13 +52,13 @@ def pad_clips():
 
 
 def fit_archive():
-    manifest = ROOT / 'run/tribe/prepared/massvis_fit/prepared.json'
-    stimuli, source_hashes, mode, manifest_hash = load_prepared_stimuli(manifest)
+    stimuli, source_hashes, mode, manifest_hash = load_prepared_stimuli(FIT_PREPARED)
     responses = fit_manifest(ROOT)
     if responses is None:
         raise FileNotFoundError('The MASSVIS Fit response manifest is unavailable.')
     run = load_response_run(responses)
-    if (mode != 'fit' or run['encoding'].get('prepared_manifest_sha256') != manifest_hash
+    if (mode != 'fit' or run['encoding']['protocol']['resize_mode'] != 'fit'
+            or run['encoding'].get('prepared_manifest_sha256') != manifest_hash
             or run['source_hashes'] != source_hashes):
         raise ValueError('The Fit TRIBE responses and V-JEPA 2 input clips must share a manifest.')
     return {item.id: item for item in stimuli}, responses, run
@@ -86,6 +87,11 @@ def first_frame(record):
     ])
     image = np.frombuffer(pixels, dtype=np.uint8).reshape(CANVAS, CANVAS, 3)
     return image.copy()
+
+
+def clip_manifest_digest(records):
+    ordered_digests = ''.join(f'{index}:{digest}\n' for index, _, digest in records)
+    return hashlib.sha256(ordered_digests.encode()).hexdigest()
 
 
 def main():
@@ -124,7 +130,6 @@ def main():
     assert np.isfinite(features).all()
     with atomic_output(output / 'vjepa2_embeddings.npz', 'wb') as handle:
         np.savez(handle, index=np.array([r[0] for r in records]), embeddings=features)
-    ordered_digests = ''.join(f'{index}:{digest}\n' for index, _, digest in records)
     info = dict(model=VIDEO_REPO, revision=spec['revision'], files=spec['files'],
                 images=len(records), dimensions=DIMENSIONS, frames=FRAMES,
                 resize_mode=mode,
@@ -135,7 +140,7 @@ def main():
                 ffmpeg=subprocess.check_output([FFMPEG_BINARY, '-version'], text=True).splitlines()[0],
                 gpu=torch.cuda.get_device_name(),
                 embedding_sha256=sha256(output / 'vjepa2_embeddings.npz'))
-    info[f'{mode}_clip_manifest_sha256'] = hashlib.sha256(ordered_digests.encode()).hexdigest()
+    info[f'{mode}_clip_manifest_sha256'] = clip_manifest_digest(records)
     with atomic_output(output / 'vjepa2_provenance.json') as handle:
         json.dump(info, handle, indent=2)
         handle.write('\n')

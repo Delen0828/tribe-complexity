@@ -1,10 +1,12 @@
-# MASSVIS feature-source comparison
+# MASSVIS feature-source comparison with IVC
 
-Across 5,779 held-out images, overall MAE in PC points was 8.20 for TRIBE v2, 9.87 for MASSVIS metadata, 8.23 for V-JEPA 2.
+With Pad preprocessing, overall MAE across 5,779 held-out images was 8.20 for TRIBE v2, 9.87 for MASSVIS metadata, 8.23 for V-JEPA 2, in perceived-complexity (PC) points.
 
 ## Held-out MAE
 
-MAE is the mean absolute difference from the published human rating on the 0–100 scale. A comprises the two disagreement corners and B the two agreement corners. A and B give their two corners equal weight. Overall gives every held-out image equal weight.
+MAE is the mean absolute difference from the published human rating on the 0–100 scale. In group A, IVC is low and PC is high, or the reverse. In group B, both measures are low or both are high. A and B give their two corners equal weight. Overall gives every held-out image equal weight.
+
+![Held-out MAE for the three feature sources with Pad preprocessing](held_out_mae.png)
 
 | Population | Images | TRIBE v2 | MASSVIS metadata | V-JEPA 2 |
 |---|---:|---:|---:|---:|
@@ -26,17 +28,23 @@ MAE is the mean absolute difference from the published human rating on the 0–1
 
 Each comparison subtracts the first source’s absolute error from the second’s on the same images. Positive differences favor the first source in that group. A positive A−B difference means the first source has a larger relative advantage in A. Brackets show pointwise 95% intervals from 2,000 shared stimulus-identity bootstrap draws, conditional on the saved predictions.
 
+![Paired error differences and 95% intervals with Pad preprocessing](paired_differences.png)
+
 | First source | Second source | A (95% interval) | B (95% interval) | A−B (95% interval) |
 |---|---|---:|---:|---:|
 | TRIBE v2 | MASSVIS metadata | +0.95 [+0.47, +1.38] | +1.97 [+1.50, +2.47] | -1.02 [-1.74, -0.38] |
 | TRIBE v2 | V-JEPA 2 | -0.03 [-0.33, +0.26] | -0.33 [-0.63, -0.02] | +0.30 [-0.12, +0.73] |
 | MASSVIS metadata | V-JEPA 2 | -0.98 [-1.44, -0.52] | -2.30 [-2.80, -1.80] | +1.31 [+0.67, +2.04] |
 
-The smallest MAE came from V-JEPA 2 in A, V-JEPA 2 in B, and TRIBE v2 overall. This internal MASSVIS comparison uses groups defined from observed ratings and IVC. Source composition, the supplied human annotations, and the chosen model inputs and readout can all affect the differences. The TRIBE and standalone V-JEPA 2 pipelines differ in encoder inputs and pooling as well as cortical supervision, so their MAE contrast compares the full representations.
+The smallest MAE came from V-JEPA 2 in A, V-JEPA 2 in B, and TRIBE v2 overall.
+
+Source composition, the supplied human annotations, and the chosen model inputs and readout can all affect the differences in this internal MASSVIS evaluation. The TRIBE and standalone V-JEPA 2 pipelines differ in encoder inputs and pooling as well as cortical supervision, so their MAE contrast compares the full representations.
 
 ## Corner-cell composition
 
 Each percentage uses the total count in its cell. Chart types can overlap.
+
+![Counts and dataset source composition by IVC and PC](cell_composition.png)
 
 | Held-out cell | Government | Infographic | News | Science | Bar chart | Map | Non-white background | Multi-panel |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -55,13 +63,13 @@ Each percentage uses the total count in its cell. Chart types can overlap.
 
 ## Inputs and model fitting
 
-The Pad selection contained 5,800 published images. The shared cohort covered 5,779 images and 5,779 stimulus identities. 21 exact-hash duplicate records were excluded. 0 images had missing inputs. The cohort used the documented Pad recovery for image 4259.png. PC was checked against ten ratings per image.
+The MASSVIS selection contained 5,800 published images. The shared cohort covered 5,779 images and 5,779 stimulus identities. 21 exact-hash duplicate records were excluded. 0 images had missing inputs. The cohort used the documented source-image recovery for 4259.png. PC was checked against ten ratings per image.
 
 - TRIBE v2 used 20,484 predicted onset values from the verified Pad response receipts.
 - Metadata used 33 published fields and source indicators. Exact input columns were chart_count, chart_types_count, quantitative, categorical, color_count, area, bar, circle, diagram, distribution, grid_or_matrix, line, map, point, table, text, trees_or_networks, no_text, axes_labels, axes_text, titles, annotations, captions, legend_text, legend_title, text_only, black_and_white, background_color, multi_panel, source_G, source_I, source_N, source_S.
 - V-JEPA 2 used 1,408 frozen features from facebook/vjepa2-vitg-fpc64-256 revision 875c192b7b704b87d1e1d99345769632dd5f739a. The encoder processed one tubelet made from two copies of the first decoded frame of each archived Pad clip. Spatial mean pooling used the final normalized encoder output, with bfloat16 inference and float32 pooling. The cached TRIBE encoder uses 64 repeated frames and multiple layers.
 
-Every feature source used a training-only per-feature standard scaler and a float64 Ridge readout with an intercept, fixed alpha 100 and the Cholesky solver. Models used the same four training folds and one test fold in each round. IVC supplied evaluation cutoffs only. Fold assignment and bootstrap used seed 42.
+Every feature source used a training-only per-feature standard scaler and a float64 Ridge readout with an intercept, fixed alpha 100 and the Cholesky solver. Models used the same four training folds and one test fold in each round. The grouping measure supplied evaluation cutoffs only. Training-fold 1/3 and 2/3 quantiles define the cutoffs. Values tied at a cutoff belong to the middle tertile. Fold assignment and bootstrap used seed 42.
 
 | Fold | Train | Test | IVC lower | IVC upper | PC lower | PC upper |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -75,7 +83,9 @@ Every feature source used a training-only per-feature standard scaler and a floa
 
 Train and test stimulus identities were disjoint in all folds. Every eligible image had one finite held-out prediction per feature source. The nine counts summed to the full cohort. Cell and group paired differences matched the differences between their MAEs. Predictions were written before assigning the held-out cells.
 
-From the repository root, run `.venv/bin/python -B VSS-study/scripts/extract_vjepa2.py` followed by `.venv/bin/python -B VSS-study/scripts/compare_sources.py`. The extractor uses CUDA and verifies the local checkpoint and Pad clip checksums.
+The PDF figures are available for export. [Held-out MAE](held_out_mae.pdf), [paired differences](paired_differences.pdf), and [cell composition](cell_composition.pdf).
+
+From the repository root, run `.venv/bin/python -B VSS-study/scripts/compare_sources.py --metric ivc`. If the embedding cache needs to be created, first run `.venv/bin/python -B VSS-study/scripts/extract_vjepa2.py --mode pad`. The extractor uses CUDA and verifies the local checkpoint and Pad clip checksums.
 
 | Input | SHA-256 |
 |---|---|
@@ -84,5 +94,5 @@ From the repository root, run `.venv/bin/python -B VSS-study/scripts/extract_vje
 | `asset/data/massvis/annotations/source/annotations.csv` | `1cf37d004ae2d18e9f9d4748390d6af314205f87e667a7f6df3e71b5a55ab6c9` |
 | `asset/data/massvis/annotations/source/ratings.csv` | `2723d3344c7c613d4d78cf7b25f0de72c5c76e9b8ff7e6672b132d2cab4124b5` |
 | `asset/data/massvis/annotations/output/report.json` | `cbd074da7bc82e136a7e5cd027ab03d6c9c987cc577e95580b4ed715b4aaf31f` |
-| `VSS-study/outputs/source-comparison/vjepa2_embeddings.npz` | `76ceb46b13c49480ace6b236d9a8ef3c498a0e416f783e729959688ab5cdf69e` |
-| `VSS-study/outputs/source-comparison/vjepa2_provenance.json` | `7fafbd098cedfae19ec084c3533f3483d9efcd55468ddbd56e1b311fdc935268` |
+| `VSS-study/outputs/source-comparison/IVC/vjepa2_embeddings.npz` | `76ceb46b13c49480ace6b236d9a8ef3c498a0e416f783e729959688ab5cdf69e` |
+| `VSS-study/outputs/source-comparison/IVC/vjepa2_provenance.json` | `7fafbd098cedfae19ec084c3533f3483d9efcd55468ddbd56e1b311fdc935268` |

@@ -1,0 +1,2 @@
+images,nonconstant_edge_images,mean_abs_shift,edge_quartile_diff,ci_lower,ci_upper
+160,160,0.9394037012794165,0.1590065514849193,0.07311320410692237,0.2412329435202171

@@ -44,3 +44,11 @@ Assess each source's errors in both groups alongside the paired differences. A a
 Use repository data, model weights, and response caches as read-only inputs. Keep scripts under `VSS-study/scripts/` and all revised study artifacts under `VSS-study/outputs/source-comparison/`. Preserve the initial IVC-baseline run in its existing location.
 
 Save `folds.csv`, `unscored_predictions.csv`, `predictions.csv`, `source_mae.csv`, `paired_contrasts.csv`, and `results.md`, along with input provenance and exclusion audits. Verify disjoint train and test identities, one finite prediction per eligible image and source, exhaustive cell counts, and equality of each aggregate paired difference to the difference between its MAEs.
+
+## Fit edge-density comparison
+
+The [Pad IVC analysis](outputs/source-comparison/IVC/results.md) uses the protocol above. The [Fit edge-density analysis](outputs/source-comparison/EdgeDensity/results.md) uses the same feature sources, fixed Ridge readout, tertile rule and paired bootstrap. Fit resizes the chart directly to 256 × 256. TRIBE v2 onset responses and V-JEPA 2 embeddings come from the same verified Fit clips. Evaluate groups using Canny edge density from the decoded 256 × 256 Fit crop and the published PC ratings. Compute Canny on grayscale with sigma 1 pixel and thresholds 0.10 and 0.20 on the 0–1 intensity scale. Edge density is the fraction of crop pixels marked as edges.
+
+Keep the established stimulus identities and link matching Fit crops and recovered source hashes before assigning folds. In A, low edge density pairs with high PC and high edge density pairs with low PC. In B, both measures are low or both are high. Both reports include figures for held-out MAE, paired contrasts with pointwise 95% intervals, and cell composition.
+
+From the repository root, run `.venv/bin/python -B VSS-study/scripts/compare_sources.py --metric edge-density`. To regenerate missing embeddings from the local model checkpoint and Fit clips, first run `.venv/bin/python -B VSS-study/scripts/extract_vjepa2.py --mode fit`.

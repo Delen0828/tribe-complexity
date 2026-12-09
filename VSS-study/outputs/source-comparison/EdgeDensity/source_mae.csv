@@ -1,0 +1,25 @@
+population,images,source,mae,ci_lower,ci_upper
+Low Edge density / High PC,264,tribe,11.575614688828086,,
+Low Edge density / High PC,264,metadata,9.737757554408558,,
+Low Edge density / High PC,264,vjepa2,10.792890109731802,,
+High Edge density / Low PC,237,tribe,12.086820801866896,,
+High Edge density / Low PC,237,metadata,11.855537847367724,,
+High Edge density / Low PC,237,vjepa2,10.9563604775824,,
+Low Edge density / Low PC,1169,tribe,7.50868649988196,,
+Low Edge density / Low PC,1169,metadata,9.991914356440022,,
+Low Edge density / Low PC,1169,vjepa2,7.420093133448409,,
+High Edge density / High PC,846,tribe,8.405547939512628,,
+High Edge density / High PC,846,metadata,11.916798391533415,,
+High Edge density / High PC,846,vjepa2,8.752281969036638,,
+A,501,tribe,11.831217745347491,,
+A,501,metadata,10.79664770088814,,
+A,501,vjepa2,10.8746252936571,,
+B,2015,tribe,7.9571172196972935,,
+B,2015,metadata,10.95435637398672,,
+B,2015,vjepa2,8.086187551242524,,
+A−B,,tribe,3.8741005256501975,3.117985695583403,4.661852537773225
+A−B,,metadata,-0.15770867309857906,-1.0369183580765602,0.7116224490356585
+A−B,,vjepa2,2.788437742414576,2.062884550828339,3.572823506881943
+Overall,5779,tribe,8.144665794056374,,
+Overall,5779,metadata,9.869707953625563,,
+Overall,5779,vjepa2,8.25875369231156,,

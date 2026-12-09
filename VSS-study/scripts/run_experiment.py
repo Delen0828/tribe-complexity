@@ -219,10 +219,10 @@ def predict(frame, vertices):
     write_csv('unscored_predictions.csv', raw)
 
 
-def assign_cells(raw):
+def assign_cells(raw, metric='ivc', label='IVC'):
     cutoffs = []
     levels = np.full((len(raw), 2), -1, dtype=int)
-    columns = ['ivc', 'observed_pc']
+    columns = [metric, 'observed_pc']
     for fold in range(1, FOLDS + 1):
         test = raw['fold'] == fold
         train = ~test
@@ -231,8 +231,8 @@ def assign_cells(raw):
         levels[test] = np.where(values < lower, 0, np.where(values > upper, 2, 1))
         cutoffs.append((fold, train.sum(), test.sum(), lower[0], upper[0], lower[1], upper[1]))
     assert np.all(levels >= 0)
-    raw['ivc_level'], raw['pc_level'] = levels.T
-    raw['evaluation_cell'] = [f'{LEVELS[i]} IVC / {LEVELS[j]} PC' for i, j in levels]
+    raw[f'{metric}_level'], raw['pc_level'] = levels.T
+    raw['evaluation_cell'] = [f'{LEVELS[i]} {label} / {LEVELS[j]} PC' for i, j in levels]
     raw['group'] = ['A' if (i, j) in CORNERS[:2] else 'B' if (i, j) in CORNERS[2:] else ''
                     for i, j in levels]
     return cutoffs

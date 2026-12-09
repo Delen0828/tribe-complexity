@@ -29,7 +29,7 @@ from web.massvis import (CATEGORIES, CACHE_FOLDERS, EDGE_DENSITY_PATH, MASSVIS_P
 
 ROOT = Path(__file__).resolve().parents[1]
 PROGRESS_MIME = 'application/x-ndjson'
-COMPARISON_PATH = 'VSS-study/outputs/source-comparison/predictions.csv'
+COMPARISON_PATH = 'VSS-study/outputs/source-comparison/IVC/predictions.csv'
 PUBLIC_ASSETS = re.compile(
     r'web/lab/(?:index\.html|lab\.(?:css|js)|'
     r'(?:interpretability|massvis-explorer|massvis-relationship|prediction-comparison)\.(?:html|css|js)'

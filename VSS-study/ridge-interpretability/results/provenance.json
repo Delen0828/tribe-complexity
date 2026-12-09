@@ -1,0 +1,158 @@
+{
+  "preprocess": "fit",
+  "images": 5779,
+  "identities": 5779,
+  "device": "cuda",
+  "seed": 42,
+  "folds": 5,
+  "inner_folds": 4,
+  "alphas": [
+    0.0001,
+    0.001,
+    0.01,
+    0.1,
+    1.0,
+    10.0,
+    100.0,
+    1000.0
+  ],
+  "metadata": [
+    "chart_count",
+    "chart_types_count",
+    "quantitative",
+    "categorical",
+    "color_count",
+    "area",
+    "bar",
+    "circle",
+    "diagram",
+    "distribution",
+    "grid_or_matrix",
+    "line",
+    "map",
+    "point",
+    "table",
+    "text",
+    "trees_or_networks",
+    "no_text",
+    "axes_labels",
+    "axes_text",
+    "titles",
+    "annotations",
+    "captions",
+    "legend_text",
+    "legend_title",
+    "text_only",
+    "black_and_white",
+    "background_color",
+    "multi_panel",
+    "source_G",
+    "source_I",
+    "source_N",
+    "source_S"
+  ],
+  "label_permutations": 199,
+  "bootstrap_draws": 2000,
+  "embedding_reproduction_rmse": 0.0,
+  "control_extraction": {
+    "revision": "875c192b7b704b87d1e1d99345769632dd5f739a",
+    "preprocess": "fit",
+    "image_manifest": "b8e9e13b510b353e0f041f9da90be21a72c8ee5065624c2b2a29b269c232ff78",
+    "archive_sha256": "4d6381616c273fd0667fbb89741d7ce9fd1bfe9501a4639f3b1570c906b83083",
+    "extraction_code_sha256": "1ea5f8a2dab74ac346d50bf06bd2ffc945e44cd1fa39f4f312b783be90c8f66d",
+    "previous_embedding_rmse": 0.0,
+    "seed": 42,
+    "layers": [
+      10,
+      20,
+      30
+    ],
+    "occlusion_grid": 4,
+    "occlusion_method": "drop_tile_input_tokens_before_attention",
+    "block_px": 32,
+    "dtype": "bfloat16, float32 mean pooling",
+    "torch": "2.8.0+cu128",
+    "transformers": "5.17.0",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+  },
+  "responses_encoding": {
+    "encoder": "tribev2",
+    "code_revision": "af58661791a351a448a489042a28f6c37e1c14b7",
+    "model_assets": {
+      "facebook/tribev2": {
+        "revision": "f894e783020944dcd96e5568550afe2aa9743f9f",
+        "files": {
+          "config.yaml": "a17212a257dfd91424e20a5fa8640d107fbbf79e842b6b2d72d17d24399dc9ef",
+          "best.ckpt": "9c79ffff6b642b7b0c71d558c935fb3fa33f2788bfb509feead94fafbba2f321"
+        }
+      },
+      "facebook/vjepa2-vitg-fpc64-256": {
+        "revision": "875c192b7b704b87d1e1d99345769632dd5f739a",
+        "files": {
+          "config.json": "d76799e52c1a5cf6b1e9204857232dd8047b034a9538e89e0c215df6859210c2",
+          "model.safetensors": "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b",
+          "video_preprocessor_config.json": "d2fab4418fc0390b62c4cd72ade56908a7929f80c62288adbe10dd8d23421227"
+        }
+      }
+    },
+    "protocol": {
+      "name": "paper_3s_t0_bt709_center256_fit_v1",
+      "active_tracks": [
+        "video"
+      ],
+      "duration_seconds": 3,
+      "fps": 16,
+      "canvas_pixels": [
+        292,
+        292
+      ],
+      "fit_pixels": [
+        256,
+        256
+      ],
+      "background_rgb": [
+        255,
+        255,
+        255
+      ],
+      "video": "H.264 High, all-intra, QP 10, YUV420, limited-range BT.709",
+      "feature_window_seconds": 4.0,
+      "feature_hz": 2.0,
+      "sample_hz": 1.0,
+      "trained_fmri_target_offset_seconds": 5.0,
+      "inference_timestamp_shift_seconds": 0.0,
+      "time_reference": "stimulus onset",
+      "resize_mode": "fit"
+    },
+    "runtime": {
+      "torch": "2.8.0+cu128",
+      "torchvision": "0.23.0+cu128",
+      "transformers": "5.17.0",
+      "neuralset": "0.0.2",
+      "neuraltrain": "0.0.2",
+      "exca": "0.5.20",
+      "numpy": "2.2.6",
+      "pandas": "3.1.2",
+      "pillow": "11.3.0",
+      "moviepy": "2.2.1",
+      "imageio-ffmpeg": "0.6.0",
+      "ffmpeg": "ffmpeg version 7.0.2-static https://johnvansickle.com/ffmpeg/  Copyright (c) 2000-2024 the FFmpeg developers"
+    },
+    "device": "cuda",
+    "precision": "float32",
+    "cpu_threads": 2,
+    "prepared_manifest_sha256": "7d95959e0eb92f41113f35e4fa0d59eebe84984f2c45e8a143a159a8d6d11870"
+  },
+  "input_sha256": {
+    "asset/run/tribe/outputs/massvis_all/selection.json": "648949592512ff960aa3bce2e50cd9a881588ea2407774969885a80e3d58866e",
+    "run/tribe/outputs/massvis_fit/responses.json": "386756a11ce33484f845f2dbe15235fe1cbca67d6c0641569fd0f9c6444ec870",
+    "asset/data/massvis/annotations/source/annotations.csv": "1cf37d004ae2d18e9f9d4748390d6af314205f87e667a7f6df3e71b5a55ab6c9",
+    "asset/data/massvis/annotations/source/ratings.csv": "2723d3344c7c613d4d78cf7b25f0de72c5c76e9b8ff7e6672b132d2cab4124b5",
+    "asset/data/massvis/annotations/output/ivc_fit.csv": "145b65674d3b01164fc81037d76993f15f56373196c506caf3b9a13b2e13dbf6",
+    "VSS-study/outputs/source-comparison/folds.csv": "ec2eb0423805c442d618fbf04f73531a41a0fd88ad812fa12561fc813554195e",
+    "run/tribe/cache/nilearn/hcp_mmp1_fsaverage5/fsaverage5.lh.HCP_MMP1.label.gii": "16e8739b3886ee6df31555bdae62bd294acd67e102b2a8e5a84d38245a593c7d",
+    "run/tribe/cache/nilearn/hcp_mmp1_fsaverage5/fsaverage5.rh.HCP_MMP1.label.gii": "3371d70fc839a3f929f0edb724db7a63e4e788bbddff5809bdfdbb181c1b9911",
+    "run/tribe/cache/nilearn/destrieux_surface/left.aparc.a2009s.annot": "c2401d6137949f33788283a4926cb61cb3b0bfe5bda1b368c22aa921ea06d38d",
+    "run/tribe/cache/nilearn/destrieux_surface/right.aparc.a2009s.annot": "99c028f9f9d8dce617e9f29a5ebdc2f1b187d83650b68128fae53c3669588da7"
+  }
+}

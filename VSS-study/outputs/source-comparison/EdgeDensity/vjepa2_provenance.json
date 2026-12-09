@@ -1,0 +1,23 @@
+{
+  "model": "facebook/vjepa2-vitg-fpc64-256",
+  "revision": "875c192b7b704b87d1e1d99345769632dd5f739a",
+  "files": {
+    "config.json": "d76799e52c1a5cf6b1e9204857232dd8047b034a9538e89e0c215df6859210c2",
+    "model.safetensors": "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b",
+    "video_preprocessor_config.json": "d2fab4418fc0390b62c4cd72ade56908a7929f80c62288adbe10dd8d23421227"
+  },
+  "images": 5779,
+  "dimensions": 1408,
+  "frames": 2,
+  "resize_mode": "fit",
+  "input": "First frame of each archived Fit clip, repeated to one tubelet",
+  "pooling": "Mean of the final normalized encoder layer over 256 patch tokens",
+  "dtype": "bfloat16 encoder, float32 pooling",
+  "torch": "2.8.0+cu128",
+  "transformers": "5.17.0",
+  "cuda": "12.8",
+  "ffmpeg": "ffmpeg version 7.0.2-static https://johnvansickle.com/ffmpeg/  Copyright (c) 2000-2024 the FFmpeg developers",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "embedding_sha256": "34107251210ab5640aec3fbcbc62a0091b1abcc408d7b797d7a85c2c71c3437a",
+  "fit_clip_manifest_sha256": "a43ee0833a44a2c093f4b19d03a322d66adafc6b361a172730ac0bdaf43c9eef"
+}

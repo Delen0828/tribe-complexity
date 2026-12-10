@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="655" viewBox="0 0 1480 655" role="img" aria-labelledby="title description">
+  <title id="title">Feature-source comparison</title>
+  <desc id="description">The Pad IVC and Fit Canny analyses compare frozen TRIBE v2, frozen V-JEPA 2, and published metadata using the same Ridge protocol. Within each analysis, held-out charts are assigned to cells using training-fold tertiles of the image cue and human perceived complexity.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#6e7e91"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1480" height="655" rx="0" fill="#ffffff" stroke="none"/>
+  <text x="44" y="58" font-family="Arial, Liberation Sans, sans-serif" font-size="38" font-weight="700" fill="#46576c" text-anchor="start">Feature-source comparison</text>
+  <text x="45" y="89" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#46576c" text-anchor="start">Perceived complexity from cortical, visual, and metadata features</text>
+  <text x="1436" y="58" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#152539" text-anchor="end" letter-spacing="1.3">MASSVIS</text>
+  <text x="1436" y="88" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#46576c" text-anchor="end">5,779 charts after exact deduplication</text>
+  <path d="M44 113H1436V113" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M351 393H369V213" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M369 213H389" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M369 339H389" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M719 213H737" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M719 339H737" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M719 460H737" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M737 213V460" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M737 339H756" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M1045 339H1080" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M1258 541V557" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <g aria-label="Pad and Fit preprocessing" role="group">
+    <text x="44" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Image preprocessing</text>
+    <rect x="44" y="163" width="307" height="378" rx="12" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <g transform="translate(64 186) scale(1.1800)">
+      <rect x="0" y="0" width="100" height="100" rx="5" fill="#ffffff" stroke="none"/>
+      <g transform="translate(0 23) scale(1 .54)">
+        <rect x="1" y="0" width="98" height="100" rx="0" fill="#f0f5fb" stroke="none"/>
+        <path d="M17 19V80H87 M17 60H87 M17 39H87 M17 20H87" fill="none" stroke="#cbd7e6" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="23" y="58" width="9" height="22" rx="1.4" fill="#668cba" stroke="none"/>
+        <rect x="36" y="43" width="9" height="37" rx="1.4" fill="#416f9e" stroke="none"/>
+        <rect x="49" y="53" width="9" height="27" rx="1.4" fill="#91b3d5" stroke="none"/>
+        <rect x="62" y="25" width="9" height="55" rx="1.4" fill="#397d72" stroke="none"/>
+        <rect x="75" y="35" width="9" height="45" rx="1.4" fill="#6b9f94" stroke="none"/>
+      </g>
+      <rect x="0" y="0" width="100" height="100" rx="5" fill="none" stroke="#aabbd0"/>
+    </g>
+    <text x="123" y="329" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="middle">Pad</text>
+    <text x="123" y="351" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="middle">Preserve aspect ratio</text>
+    <path d="M123 359V371H197" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <g transform="translate(213 186) scale(1.1800)">
+      <rect x="0" y="0" width="100" height="100" rx="5" fill="#ffffff" stroke="none"/>
+      <path d="M17 19V80H87 M17 60H87 M17 39H87 M17 20H87" fill="none" stroke="#cbd7e6" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="23" y="58" width="9" height="22" rx="1.4" fill="#668cba" stroke="none"/>
+      <rect x="36" y="43" width="9" height="37" rx="1.4" fill="#416f9e" stroke="none"/>
+      <rect x="49" y="53" width="9" height="27" rx="1.4" fill="#91b3d5" stroke="none"/>
+      <rect x="62" y="25" width="9" height="55" rx="1.4" fill="#397d72" stroke="none"/>
+      <rect x="75" y="35" width="9" height="45" rx="1.4" fill="#6b9f94" stroke="none"/>
+      <rect x="0" y="0" width="100" height="100" rx="5" fill="none" stroke="#aabbd0"/>
+    </g>
+    <text x="272" y="329" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="middle">Fit</text>
+    <text x="272" y="351" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="middle">Stretch to square</text>
+    <path d="M272 359V371H197" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M197 371V385" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="64" y="385" width="267" height="105" rx="9" fill="#ffffff" stroke="#d2dbe6"/>
+    <text x="79" y="415" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#152539" text-anchor="start">Archived H.264 clips</text>
+    <text x="79" y="440" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">First decoded frame</text>
+    <text x="79" y="462" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">256 × 256 center crop</text>
+    <text x="64" y="520" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="700" fill="#46576c" text-anchor="start">White padding in Pad · separate runs</text>
+  </g>
+  <g aria-label="Three feature sources" role="group">
+    <text x="389" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Three feature sources</text>
+    <rect x="389" y="163" width="330" height="112" rx="12" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="406" y="190" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">TRIBE v2</text>
+    <path d="M642 183v-2a4 4 0 0 1 8 0v2" fill="none" stroke="#284f92" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="640" y="183" width="12" height="9" rx="2" fill="none" stroke="#284f92"/>
+    <path d="M646 186v3" fill="none" stroke="#284f92" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="659" y="189" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="700" fill="#284f92" text-anchor="start">Frozen</text>
+    <text x="406" y="214" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">64 static frames · multilayer V-JEPA input</text>
+    <text x="406" y="234" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">20,484 simulated cortical values at onset</text>
+    <rect x="389" y="289" width="330" height="112" rx="12" fill="#e9f6f3" stroke="#a4cfc5"/>
+    <text x="406" y="316" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">V-JEPA 2 ViT-g</text>
+    <path d="M642 309v-2a4 4 0 0 1 8 0v2" fill="none" stroke="#14665c" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="640" y="309" width="12" height="9" rx="2" fill="none" stroke="#14665c"/>
+    <path d="M646 312v3" fill="none" stroke="#14665c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="659" y="315" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="700" fill="#14665c" text-anchor="start">Frozen</text>
+    <text x="406" y="340" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">2 frame copies → 1 static tubelet</text>
+    <text x="406" y="360" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Mean of 256 final tokens → 1,408 features</text>
+    <rect x="389" y="415" width="330" height="126" rx="12" fill="#f2effb" stroke="#cbbce9"/>
+    <text x="406" y="442" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">MASSVIS metadata</text>
+    <text x="406" y="466" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">29 published chart and design measures</text>
+    <text x="406" y="486" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">4 source-category indicators</text>
+  </g>
+  <g aria-label="Shared cross-validation" role="group">
+    <text x="756" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Shared cross-validation</text>
+    <rect x="756" y="163" width="289" height="378" rx="12" fill="#ffffff" stroke="#d2dbe6"/>
+    <text x="774" y="194" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">5 grouped folds</text>
+    <text x="774" y="218" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Split by stimulus identity · seed 42</text>
+    <rect x="774" y="234" width="43" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="795.5" y="250.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">1</text>
+    <rect x="822" y="234" width="43" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="843.5" y="250.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">2</text>
+    <rect x="870" y="234" width="43" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="891.5" y="250.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">3</text>
+    <rect x="918" y="234" width="43" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="939.5" y="250.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">4</text>
+    <rect x="966" y="234" width="43" height="23" rx="4" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="987.5" y="250.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#96501d" text-anchor="middle">5</text>
+    <rect x="774" y="271" width="10" height="10" rx="2" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="790" y="281" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="start">Train</text>
+    <rect x="852" y="271" width="10" height="10" rx="2" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="868" y="281" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="start">Held out</text>
+    <path d="M774 301H1027V301" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="774" y="329" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Ridge per source</text>
+    <text x="774" y="354" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Train-only feature standardization</text>
+    <text x="774" y="377" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Fixed α = 100 · with intercept</text>
+    <text x="774" y="400" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Fit on all 4 training folds</text>
+    <path d="M774 420H1027V420" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="774" y="450" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Predict held-out PC</text>
+    <text x="774" y="474" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Target · mean of 10 human ratings</text>
+    <text x="774" y="497" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Perceived complexity (PC), 0–100</text>
+    <text x="774" y="520" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">One prediction per chart and source</text>
+  </g>
+  <g aria-label="Tertile-based evaluation groups" role="group">
+    <text x="1080" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Held-out groups</text>
+    <rect x="1080" y="163" width="356" height="378" rx="12" fill="#ffffff" stroke="#d2dbe6"/>
+    <text x="1098" y="192" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#152539" text-anchor="start">Image cue for evaluation</text>
+    <text x="1098" y="215" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Pad · 375 × 375 IVC (entropy + PNG sizes)</text>
+    <text x="1098" y="237" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Fit · Canny edge fraction (σ 1 px, 0.10 / 0.20)</text>
+    <path d="M1098 251H1418V251" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1098" y="274" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="start">Training-fold ⅓ and ⅔ quantiles of cue and PC</text>
+    <text x="1098" y="294" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="start">Assign held-out charts · ties go to middle</text>
+    <text x="1270" y="317" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="700" fill="#152539" text-anchor="middle">Image cue</text>
+    <text x="1198" y="339" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="middle">Low</text>
+    <text x="1270" y="339" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="middle">Mid</text>
+    <text x="1342" y="339" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="middle">High</text>
+    <text x="1144" y="371" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="end">High</text>
+    <text x="1144" y="411" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="end">Mid</text>
+    <text x="1144" y="451" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="end">Low</text>
+    <g transform="translate(1109 405) rotate(-90)">
+      <text x="0" y="0" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="700" fill="#152539" text-anchor="middle">Rated PC</text>
+    </g>
+    <rect x="1165" y="346" width="66" height="37" rx="5" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="1198" y="371" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#96501d" text-anchor="middle">A</text>
+    <rect x="1237" y="346" width="66" height="37" rx="5" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <rect x="1309" y="346" width="66" height="37" rx="5" fill="#e9f6f3" stroke="#a4cfc5"/>
+    <text x="1342" y="371" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#14665c" text-anchor="middle">B</text>
+    <rect x="1165" y="386" width="66" height="37" rx="5" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <rect x="1237" y="386" width="66" height="37" rx="5" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <rect x="1309" y="386" width="66" height="37" rx="5" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <rect x="1165" y="426" width="66" height="37" rx="5" fill="#e9f6f3" stroke="#a4cfc5"/>
+    <text x="1198" y="451" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#14665c" text-anchor="middle">B</text>
+    <rect x="1237" y="426" width="66" height="37" rx="5" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <rect x="1309" y="426" width="66" height="37" rx="5" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="1342" y="451" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#96501d" text-anchor="middle">A</text>
+    <rect x="1098" y="502" width="10" height="10" rx="2" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="1114" y="512" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">A · disagree</text>
+    <rect x="1240" y="502" width="10" height="10" rx="2" fill="#e9f6f3" stroke="#a4cfc5"/>
+    <text x="1256" y="512" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">B · agree</text>
+  </g>
+  <rect x="44" y="562" width="1392" height="76" rx="12" fill="#f6f8fb" stroke="#d2dbe6"/>
+  <text x="64" y="592" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#152539" text-anchor="start">Corner and group MAE</text>
+  <text x="64" y="616" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Equal weight for the two corners within each group</text>
+  <path d="M522 577H522V623" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="540" y="592" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#152539" text-anchor="start">Overall MAE</text>
+  <text x="540" y="616" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Image-weighted across all nine cells</text>
+  <path d="M957 577H957V623" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="975" y="592" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#152539" text-anchor="start">Paired contrasts · A, B, and A−B</text>
+  <text x="975" y="616" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">95% intervals · 2,000 shared stimulus-identity draws</text>
+</svg>

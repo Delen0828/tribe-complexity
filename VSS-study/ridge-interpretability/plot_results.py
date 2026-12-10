@@ -107,6 +107,12 @@ def diagnostic_summary():
         a.annotate(f"{DISPLAY[model]}  {score:.3f}", xy=(.99, score),
                    xycoords=a.get_yaxis_transform(), xytext=(0, 5), textcoords="offset points",
                    ha="right", va="bottom", fontsize=8, color="#303843")
+    tribe_r2 = scores.at["tribe", "r2"]
+    tribe_color = "#852b3c"
+    a.axhline(tribe_r2, color=tribe_color, linestyle=(0, (6, 3)), lw=1, zorder=1)
+    a.annotate(f"{DISPLAY['tribe']} (all ROIs)  {tribe_r2:.3f}", xy=(.01, tribe_r2),
+               xycoords=a.get_yaxis_transform(), xytext=(0, -5), textcoords="offset points",
+               ha="left", va="top", fontsize=8, color=tribe_color)
     a.set_xscale("log", base=2)
     a.set_xticks([32, 64, 128, 256, 512, 1024, 1653])
     a.xaxis.set_major_formatter(ScalarFormatter())

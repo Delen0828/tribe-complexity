@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="804" viewBox="0 0 1480 804" role="img" aria-labelledby="title description">
+  <title id="title">Ridge interpretability</title>
+  <desc id="description">Fit MASSVIS charts are encoded by frozen TRIBE v2 and V-JEPA 2. Five outer and four inner stimulus-grouped folds benchmark Ridge readouts. Interpretability tests include cortical-region probes, V-JEPA 2 layer and image probes, and shared permutation and spatial-frequency controls.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#6e7e91"/></marker>
+  </defs>
+  <rect x="0" y="0" width="1480" height="804" rx="0" fill="#ffffff" stroke="none"/>
+  <text x="44" y="58" font-family="Arial, Liberation Sans, sans-serif" font-size="38" font-weight="700" fill="#46576c" text-anchor="start">Ridge interpretability</text>
+  <text x="45" y="89" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#46576c" text-anchor="start">Nested decoding and probes of frozen representations</text>
+  <text x="1436" y="58" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#152539" text-anchor="end" letter-spacing="1.3">MASSVIS</text>
+  <text x="1436" y="88" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#46576c" text-anchor="end">5,779 charts after exact deduplication</text>
+  <path d="M44 113H1436V113" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M294 267H310M310 208V300" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M310 208H330" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M310 300H330" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M681 208H699" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M681 300H699" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M681 394H699" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M699 208V394" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M699 300H719" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <path d="M1129 300H1166" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+  <g aria-label="Fit preprocessing" role="group">
+    <text x="44" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Image preprocessing</text>
+    <rect x="44" y="163" width="250" height="276" rx="12" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <g transform="translate(111 181) scale(1.1600)">
+      <rect x="0" y="0" width="100" height="100" rx="5" fill="#ffffff" stroke="none"/>
+      <path d="M17 19V80H87 M17 60H87 M17 39H87 M17 20H87" fill="none" stroke="#cbd7e6" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="23" y="58" width="9" height="22" rx="1.4" fill="#668cba" stroke="none"/>
+      <rect x="36" y="43" width="9" height="37" rx="1.4" fill="#416f9e" stroke="none"/>
+      <rect x="49" y="53" width="9" height="27" rx="1.4" fill="#91b3d5" stroke="none"/>
+      <rect x="62" y="25" width="9" height="55" rx="1.4" fill="#397d72" stroke="none"/>
+      <rect x="75" y="35" width="9" height="45" rx="1.4" fill="#6b9f94" stroke="none"/>
+      <rect x="0" y="0" width="100" height="100" rx="5" fill="none" stroke="#aabbd0"/>
+    </g>
+    <text x="62" y="327" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Fit · stretch to square</text>
+    <path d="M62 346H276V346" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="62" y="370" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Archived H.264 clip</text>
+    <text x="62" y="392" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">First decoded frame</text>
+    <text x="62" y="415" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">256 × 256 center crop</text>
+  </g>
+  <g aria-label="Frozen encoders and comparison inputs" role="group">
+    <text x="330" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Feature extraction</text>
+    <rect x="330" y="163" width="351" height="90" rx="12" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="347" y="190" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">TRIBE v2</text>
+    <path d="M604 183v-2a4 4 0 0 1 8 0v2" fill="none" stroke="#284f92" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="602" y="183" width="12" height="9" rx="2" fill="none" stroke="#284f92"/>
+    <path d="M608 186v3" fill="none" stroke="#284f92" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="621" y="189" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="700" fill="#284f92" text-anchor="start">Frozen</text>
+    <text x="347" y="214" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">64 static frames · multilayer V-JEPA input</text>
+    <text x="347" y="234" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">20,484 simulated cortical values at onset</text>
+    <rect x="330" y="256" width="351" height="90" rx="12" fill="#e9f6f3" stroke="#a4cfc5"/>
+    <text x="347" y="283" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">V-JEPA 2 ViT-g</text>
+    <path d="M604 276v-2a4 4 0 0 1 8 0v2" fill="none" stroke="#14665c" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="602" y="276" width="12" height="9" rx="2" fill="none" stroke="#14665c"/>
+    <path d="M608 279v3" fill="none" stroke="#14665c" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="621" y="282" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="700" fill="#14665c" text-anchor="start">Frozen</text>
+    <text x="347" y="307" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">2 frame copies → 1 static tubelet</text>
+    <text x="347" y="327" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Mean of 256 final tokens → 1,408 features</text>
+    <rect x="330" y="349" width="351" height="90" rx="12" fill="#f2effb" stroke="#cbbce9"/>
+    <text x="347" y="376" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Baseline features</text>
+    <text x="347" y="400" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">33 metadata fields and indicators</text>
+    <text x="347" y="420" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Source category · Fit IVC · Canny density</text>
+  </g>
+  <g aria-label="Nested cross-validation" role="group">
+    <text x="719" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Nested cross-validation</text>
+    <rect x="719" y="163" width="410" height="276" rx="12" fill="#ffffff" stroke="#d2dbe6"/>
+    <text x="737" y="192" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#152539" text-anchor="start">5 outer folds</text>
+    <text x="871" y="192" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Grouped by identity · seed 42</text>
+    <rect x="737" y="203" width="66" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="770.0" y="219.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">1</text>
+    <rect x="808" y="203" width="66" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="841.0" y="219.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">2</text>
+    <rect x="879" y="203" width="66" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="912.0" y="219.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">3</text>
+    <rect x="950" y="203" width="66" height="23" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="983.0" y="219.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#284f92" text-anchor="middle">4</text>
+    <rect x="1021" y="203" width="66" height="23" rx="4" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="1054.0" y="219.5" font-family="Arial, Liberation Sans, sans-serif" font-size="13" font-weight="700" fill="#96501d" text-anchor="middle">5</text>
+    <rect x="737" y="238" width="10" height="10" rx="2" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <text x="753" y="248" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="start">Outer training</text>
+    <rect x="967" y="238" width="10" height="10" rx="2" fill="#fff3e7" stroke="#e7c49d"/>
+    <text x="983" y="248" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#46576c" text-anchor="start">Held-out test</text>
+    <path d="M744 258V270" fill="none" stroke="#6e7e91" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="737" y="271" width="374" height="109" rx="8" fill="#f6f8fb" stroke="#d2dbe6"/>
+    <text x="750" y="295" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#152539" text-anchor="start">4 inner grouped folds</text>
+    <rect x="1007" y="281" width="16" height="17" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <rect x="1028" y="281" width="16" height="17" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <rect x="1049" y="281" width="16" height="17" rx="4" fill="#ecf4ff" stroke="#b1c8ed"/>
+    <rect x="1070" y="281" width="16" height="17" rx="4" fill="#f2effb" stroke="#cbbce9"/>
+    <text x="750" y="320" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Select α by validation MAE · 10⁻⁴ to 10³ by decade</text>
+    <text x="750" y="343" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Training-only z-score and block scaling by 1/√width</text>
+    <text x="750" y="364" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Linear Ridge with intercept</text>
+    <text x="737" y="409" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#152539" text-anchor="start">Refit on outer training set → score held-out fold</text>
+  </g>
+  <g aria-label="Out-of-fold benchmark" role="group">
+    <text x="1166" y="145" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="700" fill="#46576c" text-anchor="start">Benchmark</text>
+    <rect x="1166" y="163" width="270" height="276" rx="12" fill="#ffffff" stroke="#d2dbe6"/>
+    <text x="1183" y="193" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Human rating target</text>
+    <text x="1183" y="217" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Perceived complexity · 0–100</text>
+    <text x="1183" y="239" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">Mean of 10 ratings</text>
+    <path d="M1183 254H1419V254" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1183" y="283" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Pooled held-out scores</text>
+    <text x="1183" y="308" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">MAE, RMSE, R², correlations</text>
+    <path d="M1183 325H1419V325" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1183" y="352" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#152539" text-anchor="start">Paired MAE contrasts</text>
+    <text x="1183" y="377" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">2,000 shared identity resamples</text>
+    <text x="1183" y="399" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#46576c" text-anchor="start">95% percentile intervals</text>
+  </g>
+  <text x="44" y="483" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#152539" text-anchor="start">Probes and controls</text>
+  <path d="M283 476H1436V476" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <g aria-label="TRIBE v2 cortical probes" role="group">
+    <rect x="44" y="501" width="436" height="270" rx="12" fill="#ffffff" stroke="#b1c8ed"/>
+    <rect x="45" y="502" width="434" height="42" rx="11" fill="#ecf4ff" stroke="none"/>
+    <rect x="45" y="531" width="434" height="13" rx="0" fill="#ecf4ff" stroke="none"/>
+    <text x="60" y="530" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="700" fill="#284f92" text-anchor="start">TRIBE v2 · Cortical regions</text>
+    <path d="M45 544H479V544" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="61" y="571" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">Destrieux · 148 regions</text>
+    <text x="61" y="593" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">ROI-only fit · delete region and refit</text>
+    <text x="61" y="612" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">30 held-out permutations per region</text>
+    <path d="M61 621H463V621" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="61" y="646" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">HCP-MMP · 360 parcels / 8 bilateral sets</text>
+    <text x="61" y="668" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Parcel and set probes · matched vertex counts</text>
+    <path d="M61 687H463V687" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="61" y="712" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">Signed Haufe patterns</text>
+    <text x="61" y="734" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Training response covariance with predictions</text>
+  </g>
+  <g aria-label="V-JEPA 2 representation and layout probes" role="group">
+    <rect x="500" y="501" width="520" height="270" rx="12" fill="#ffffff" stroke="#a4cfc5"/>
+    <rect x="501" y="502" width="518" height="42" rx="11" fill="#e9f6f3" stroke="none"/>
+    <rect x="501" y="531" width="518" height="13" rx="0" fill="#e9f6f3" stroke="none"/>
+    <text x="516" y="530" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="700" fill="#14665c" text-anchor="start">V-JEPA 2 · Layers and layout</text>
+    <path d="M501 544H1019V544" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="517" y="566" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">Frozen layer and initialization probes</text>
+    <text x="517" y="588" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Patch projection → blocks 10 / 20 / 30 → final</text>
+    <text x="517" y="607" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Random ViT-g control · same architecture</text>
+    <path d="M517 618H1003V618" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="517" y="640" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">32 × 32 tile shuffle</text>
+    <text x="517" y="662" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Apply clean Ridge or refit on shuffled inputs</text>
+    <path d="M517 673H1003V673" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="517" y="695" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">64 × 64 token occlusion · 160 held-out charts</text>
+    <text x="517" y="717" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Drop 16 tokens before attention · pool 240 visible tokens</text>
+    <text x="517" y="736" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Clean Ridge shifts by tile edge density</text>
+    <text x="517" y="756" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Sliding blur maps · 16 px window, 8 px stride, σ = 3 px</text>
+  </g>
+  <g aria-label="Controls shared by TRIBE and V-JEPA 2" role="group">
+    <rect x="1040" y="501" width="396" height="270" rx="12" fill="#ffffff" stroke="#cbbce9"/>
+    <rect x="1041" y="502" width="394" height="42" rx="11" fill="#f2effb" stroke="none"/>
+    <rect x="1041" y="531" width="394" height="13" rx="0" fill="#f2effb" stroke="none"/>
+    <text x="1056" y="530" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="700" fill="#5f4592" text-anchor="start">Both encoders · Shared controls</text>
+    <path d="M1041 544H1435V544" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1057" y="571" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">Label permutation nulls</text>
+    <text x="1057" y="593" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">199 global and 199 within-source shuffles</text>
+    <text x="1057" y="612" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Repeat nested fit · compare held-out R²</text>
+    <path d="M1057 631H1419V631" fill="none" stroke="#d2dbe6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="1057" y="657" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="700" fill="#152539" text-anchor="start">Matched spatial-frequency noise</text>
+    <text x="1057" y="679" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Post-Fit high/low Gaussian bands · RMS 0.155</text>
+    <text x="1057" y="698" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Apply clean Ridge to matched held-out variants</text>
+    <text x="1057" y="717" font-family="Arial, Liberation Sans, sans-serif" font-size="15" font-weight="400" fill="#46576c" text-anchor="start">Compare MAE and same-chart prediction shifts</text>
+  </g>
+</svg>
